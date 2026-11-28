@@ -1,0 +1,29 @@
+{
+  "name": "oskars-ai",
+  "plugins": [
+    {
+      "name": "gbuild",
+      "source": {
+        "source": "local",
+        "path": "./plugins/gbuild"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "stellar-review",
+      "source": {
+        "source": "local",
+        "path": "./plugins/stellar-review"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
