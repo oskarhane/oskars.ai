@@ -56,16 +56,30 @@ const ctx = {
 
 await plugin.setup(ctx)
 
-const UNTRANSLATED_REF = /\/relate-code:(relate-code|fleet|status|resume|cleanup)\b/
+const UNTRANSLATED_REF = /\/relate-code:(relate-code|fleet|distill|status|resume|cleanup)\b/
 
 test("registers relate-code skills and commands", () => {
   assert.deepEqual(
     skills.map((s) => s.id),
-    ["relate-code", "relate-code-fleet", "relate-code-status", "relate-code-resume", "relate-code-cleanup"],
+    [
+      "relate-code",
+      "relate-code-fleet",
+      "relate-code-distill",
+      "relate-code-status",
+      "relate-code-resume",
+      "relate-code-cleanup",
+    ],
   )
   assert.deepEqual(
     commands.map((c) => c.name),
-    ["relate-code", "relate-code-fleet", "relate-code-status", "relate-code-resume", "relate-code-cleanup"],
+    [
+      "relate-code",
+      "relate-code-fleet",
+      "relate-code-distill",
+      "relate-code-status",
+      "relate-code-resume",
+      "relate-code-cleanup",
+    ],
   )
 })
 
@@ -79,7 +93,9 @@ test("translates paths, command refs, and every cypher script reference for Open
     assert.equal(skill.location, skill.path, `${skill.id}: location matches path`)
 
     const cypherMentions = [...skill.content.matchAll(/([^\s`"']*cypher\/[a-z0-9-]+\.(?:cypher|txt))/g)]
-    assert.ok(cypherMentions.length > 0, `${skill.id}: references at least one cypher asset`)
+    if (skill.id !== "relate-code-distill") {
+      assert.ok(cypherMentions.length > 0, `${skill.id}: references at least one cypher asset`)
+    }
     for (const m of cypherMentions) {
       assert.ok(
         m[1].startsWith(join(root, "cypher")),
@@ -114,6 +130,13 @@ test("main skill references all bundled agent files and canonical schema path", 
   assert.ok(fleet.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(fleet.content.includes(join(root, "cypher", "fleet-validate.cypher")))
   assert.ok(fleet.content.includes(join(root, "cypher", "fleet-status.cypher")))
+  assert.ok(fleet.content.includes("Stall Recovery"))
+  assert.ok(fleet.content.includes("/relate-code-distill"))
+
+  const distill = skills.find((s) => s.id === "relate-code-distill")
+  assert.ok(distill)
+  assert.ok(distill.content.includes(join(root, "scripts", "fleet.py")))
+  assert.ok(distill.content.includes("distill-candidates"))
 })
 
 test("resume skill delegates via translated skill reference rather than raw disk read", () => {

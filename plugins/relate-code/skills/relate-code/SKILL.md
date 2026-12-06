@@ -45,9 +45,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    ```bash
    mkdir -p "$WT" "$SCRIPTS" "$INBOX"
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" init-feature "$VAULT" "$WT/stage0.json"
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" bootstrap-shared "$WT" "$GC"
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" bootstrap-shared "$WT" "$GC" [--paths p1,p2]
    ```
-   Seed any returned `shared_notes` via `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" post-msg "$VAULT" <cat> global orchestrator "<text>"`.
+   Seed any returned `shared_notes` (≤5, already scope-filtered) preserving each note's original `scope` via `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" post-msg "$VAULT" <cat> <scope> orchestrator "<text>"`, and register any copied `shared_scripts` via `${CLAUDE_PLUGIN_ROOT}/cypher/script-register.cypher`.
    *(Tip for compiled repos like Rust: if `Cargo.toml` exists in `FT`, post a `global` `cache` note recommending `CARGO_TARGET_DIR=<FT>/target` so task worktrees reuse compiled dependencies.)*
 
 ## Stage 1: Design (Front-Loaded Alignment)
@@ -188,7 +188,7 @@ Run up to 3 audit rounds (fresh `relate-code-auditor` runs the full suite, bench
 5. Update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`pr_url`, `pr_number`, `ci_status: 'pending'`).
 6. **Watch CI & auto-fix loop (max 3 rounds)**:
    - Run `gh pr checks <pr_number> --watch --fail-fast` from `FT` (`run_in_background: true` / `background: true`).
-   - Exit `0` (green): update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'done'`, `ci_status: 'green'`, `completed_at`), promote reusable scripts & global gotchas to `_shared/` (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$SCRIPTS" "$GC"`), and go to Final Report.
+   - Exit `0` (green): update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'done'`, `ci_status: 'green'`, `completed_at`), promote reusable scripts & scoped gotchas to `_shared/` (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$SCRIPTS" "$GC" "$FT"`), and go to Final Report.
    - Non-zero (red): keep the orchestrator context-blind — never dump full raw CI logs into this context. Extract only the failing check name(s) and last ~30 error lines via filtered `gh` output (e.g. `gh run view <run-id> --log-failed | grep -E -i -C 2 'error|fail|assert|panic|exception' | tail -n 30`) or delegate log extraction to a read-only `relate-code-researcher` subagent.
      - If round cap hit → update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'escalated'`, `ci_status: 'unresolved'`, preserving `stage: 'pr'`), report failing checks & logs, and stop.
      - Otherwise, in **one** Cypher statement spawn remediation `Task` node(s) (`origin: 'ci'`) and set `f.stage = 'execute', f.ci_status = 'red'`. Validate via `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`, execute Stage 4 for the delta (which returns to Stage 6 step 6 because `pr_number` is set), push `git -C FT push`, update `ci_status: 'pending'`, and re-watch CI.

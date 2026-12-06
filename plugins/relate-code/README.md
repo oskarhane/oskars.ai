@@ -30,6 +30,7 @@ Claude Code:
 ```
 /relate-code:relate-code <prompt | URL | path>
 /relate-code:fleet <Linear board / GitHub issues / list> [--limit 20] [--max-parallel 10]
+/relate-code:distill
 /relate-code:status [slug]
 /relate-code:resume <slug>
 /relate-code:cleanup <slug>
@@ -40,6 +41,7 @@ OpenCode:
 ```
 /relate-code <prompt | URL | path>
 /relate-code-fleet <Linear board / GitHub issues / list> [--limit 20] [--max-parallel 10]
+/relate-code-distill
 /relate-code-status [slug]
 /relate-code-resume <slug>
 /relate-code-cleanup <slug>

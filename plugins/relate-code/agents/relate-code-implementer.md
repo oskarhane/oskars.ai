@@ -48,8 +48,14 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
    - Check `messages` for `cache`, `gotcha`, `workaround`, `conflict`, and `script` posts from siblings.
    - Check `scripts` and reuse any script in `<SCRIPTS>` that already solves setup, testing, or profiling.
    - Check `symbols` and grep `<worktree>` before writing any helper — never duplicate existing code.
-3. **Use Code Mode proactively (3+ steps or token-heavy).**
-   - Whenever a task workflow (worktree dependency setup, scoped test filtering, benchmark harness runner, log parsing, multi-step repo check) takes **3+ steps** or produces **token-heavy output**, write a clean, idempotent, executable script atomically: write `<SCRIPTS>/<kebab-name>.tmp.$$`, run `chmod +x` on the temp file, then `mv` it to `<SCRIPTS>/<kebab-name>`. Register it via `<plugin>/cypher/script-register.cypher` and announce it on the Message Board (`category: "script"`, `scope: "global"` or relevant path prefix, terse one-line usage).
+3. **Use Code Mode proactively (3+ steps, token-heavy, or repeated commands).**
+   - Always check `<SCRIPTS>` (includes repo-wide `_shared/scripts/` bootstrapped at Stage 0) before inventing a shell sequence.
+   - Extract a clean, idempotent, executable script into `<SCRIPTS>/<kebab-name>.(sh|mjs|py)` whenever you hit any of these concrete triggers:
+     1. **Repro script** — any bug repro run more than once (reviewer and Stage 5 auditor reuse it for E2E verification!)
+     2. **Scoped check wrapper** — a combined fmt + lint/clippy + scoped unit test command run across retries or sibling tasks
+     3. **Benchmark / profile runner** — isolated perf/memory measurement emitting compact JSON
+     4. Any other 3+ step or token-heavy workflow.
+   - Write atomically (`<SCRIPTS>/<kebab-name>.tmp.$$` → `chmod +x` → `mv`), register via `<plugin>/cypher/script-register.cypher`, and announce on the board (`python3 <plugin>/scripts/orch.py post-msg <VAULT> script <scope> <slug> "<usage>"`).
 4. **Do the work according to `type`.**
    - **`code` / `test` / `harness` / `chore`**: work exclusively in `<worktree>` on branch `relate-code/<feature>/<slug>`. Provision deps using cached/scripted setup if needed. Commit with `<feature>/<slug>: <what changed>` and leave `<worktree>` clean. Never merge into `<BRANCH>` or push.
    - **`research` / `decision` / `verify`**: `<worktree>` is `<FT>` (read-only). Make zero edits or commits; deliver purely via `outputs` (including cited `file:line` findings or recommended follow-up tasks when declared in `outputs`).

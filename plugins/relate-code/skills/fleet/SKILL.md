@@ -79,7 +79,10 @@ Repeat until no `queued`, `claimed`, `running`, or `waiting_human` issues remain
      - Immediately loop back to step 1 — any issue waiting on or stacking onto this branch is now unblocked!
    - **Failed / escalated**:
      - Update fleet issue to `status: 'failed'`, `session.status: 'failed'`, leave a concise failure note on the tracker (if appropriate), and backfill the freed slot.
-4. **Batched Human Q&A Digest**:
+4. **Stall Recovery (Nudge Rule)**:
+   - Whenever checking progress (e.g. on a wake or timer), check `session.status` for every `running` issue and list active child subagents (`session.list(busy: true, children: true)`).
+   - If a `running` child session is `idle` AND has **zero** busy child subagents AND has not reported `pr_open`, `PARKED_QUESTIONS`, or `failed`: read its last assistant message (`session.messages(lastAssistant: true)`) and nudge it via `session.send(sessionId, "Your background work appears idle/complete — pick up its result and continue through draft PR.")` (cap at 2 nudges per session before escalating).
+5. **Batched Human Q&A Digest**:
    - Whenever `waiting_human` issues exist AND either (a) no more runnable `queued` issues can fill slots or (b) the initial wave has settled:
      ```bash
      python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" collect-questions "$FLEET_VAULT" "$GC"
@@ -97,4 +100,5 @@ Read `${CLAUDE_PLUGIN_ROOT}/cypher/fleet-status.cypher` (`--read-only=live`) and
 - Issues completed with green draft PR URLs (explicitly listing any stacked PR chains `B -> A -> main`)
 - Skipped issues (deduped) and failed/escalated issues with reasons
 - Total fleet token spend & session count
+- If `_shared/` collected durable scripts or repo gotchas across the batch, suggest `/relate-code:distill` to propose a curated maintenance draft PR.
 - Notify the user (`openchamber_notify`) when the batch finishes.

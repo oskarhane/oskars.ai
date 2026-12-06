@@ -164,7 +164,10 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
       `CREATE (f:Feature {name: 'api-rate-limit', branch: 'oskar/api-rate-limit', base_branch: 'main', track: 'standard', stage: 'design', status: 'waiting_human', external_id: 'linear:ENG-200', created_at: '2026-12-06T10:00:00Z'})
        CREATE (q:Question {name: 'q-1', text: 'Sliding window or token bucket?', options: ['token bucket', 'sliding window'], stage: 'design', status: 'open', at: '2026-12-06T10:01:00Z'})
        CREATE (f)-[:HAS_QUESTION]->(q)
-       CREATE (:Message {name: 'm-orchestrator-1', category: 'cache', scope: 'global', resolved: false, text: 'pnpm store cached locally', author_task: 'orchestrator', at: '2026-12-06T10:01:00Z'});`,
+       CREATE (:Message {name: 'm-orchestrator-1', category: 'cache', scope: 'global', resolved: false, text: 'pnpm store cached locally', author_task: 'orchestrator', at: '2026-12-06T10:01:00Z'})
+       CREATE (:Message {name: 'm-orchestrator-2', category: 'gotcha', scope: 'src/exec', resolved: false, text: 'exec barrier requires eager drain on write', author_task: 'orchestrator', at: '2026-12-06T10:02:00Z'})
+       CREATE (:Message {name: 'm-orchestrator-3', category: 'gotcha', scope: 'src/unrelated', resolved: false, text: 'unrelated module quirk', author_task: 'orchestrator', at: '2026-12-06T10:03:00Z'})
+       CREATE (:Message {name: 'm-orchestrator-4', category: 'gotcha', scope: 'global', resolved: false, text: 'Relate 1.4.0 markdown vault codec picks body prop if name missing', author_task: 'orchestrator', at: '2026-12-06T10:04:00Z'});`,
     )
     const valBefore = runRelate(f1Vault, readFileSync(join(cypherDir, "validate.cypher"), "utf8"), ["--read-only=live"])
     assert.deepEqual(valBefore, [])
@@ -213,13 +216,20 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
     writeFileSync(join(f1Scripts, "fast-lint.sh"), "#!/bin/sh\necho ok\n")
     const promoted = runFleet(["promote-shared", f1Vault, f1Scripts, gc])
     assert.equal(promoted.scripts_promoted, 1)
-    assert.equal(promoted.notes_promoted, 1)
+    assert.equal(promoted.notes_promoted, 4)
 
     const f2Wt = join(gc, "relate-code", "second-feature")
-    const boot = runFleet(["bootstrap-shared", f2Wt, gc])
+    const boot = runFleet(["bootstrap-shared", f2Wt, gc, "--paths", "src/exec/bar.ts", "--max-notes", "5"])
     assert.deepEqual(boot.scripts_copied, ["fast-lint.sh"])
-    assert.equal(boot.shared_notes.length, 1)
+    assert.equal(boot.shared_notes.length, 3, "only matching src/exec + global notes seeded; src/unrelated excluded")
+    assert.equal(boot.shared_notes[0].scope, "src/exec", "path-scoped note ranks ahead of global")
     assert.ok(existsSync(join(f2Wt, "scripts", "fast-lint.sh")))
+
+    const distilled = runFleet(["distill-candidates", gc])
+    assert.equal(distilled.scripts.length, 1)
+    assert.equal(distilled.scripts[0].name, "fast-lint.sh")
+    assert.equal(distilled.tooling_issues.length, 1, "Relate markdown vault codec note separated as tooling issue")
+    assert.equal(distilled.repo_gotchas.length, 3, "repo gotchas kept separate from external tooling issues")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

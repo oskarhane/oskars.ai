@@ -5,7 +5,7 @@ import type { Plugin } from "@opencode/plugin"
 
 const root = dirname(fileURLToPath(import.meta.url))
 
-const SLUGS = ["relate-code", "fleet", "status", "resume", "cleanup"] as const
+const SLUGS = ["relate-code", "fleet", "distill", "status", "resume", "cleanup"] as const
 type Slug = (typeof SLUGS)[number]
 type SkillId = "relate-code" | `relate-code-${Exclude<Slug, "relate-code">}`
 
@@ -30,6 +30,7 @@ You are running under OpenCode, not Claude Code. Apply these mappings to the ins
   Never paste agent file contents into prompts; each subagent reads its agent file directly.
 - \`$ARGUMENTS\` refers to the arguments this skill was invoked with.
 - Worktrees: always work in an isolated git worktree; follow the harness worktree convention if one is configured, while keeping \`vault/\`, \`scripts/\`, and \`inbox/\` under \`<git-common-dir>/relate-code/<slug>/\`.
+- Stage 6 CI watching under OpenChamber: prefer native \`tools.openchamber({ action: "wait.start", parameters: { source: "pr", args: { url: "<pr_url>" } } })\` over a long-lived background \`gh pr checks --watch\` shell, which can exit prematurely before checks register or complete.
 `
 
 const frontmatter = (raw: string, path: string): { description: string; body: string } => {
