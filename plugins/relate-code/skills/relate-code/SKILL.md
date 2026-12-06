@@ -109,7 +109,8 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
 
 1. **CLAIM**: run `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` (with buffered-stdin retry).
 2. **DISPATCH (parallel, warm retry handles)**:
-   - For all file-touching claimed tasks (`code`, `test`, `harness`, `chore`), create/reuse their git worktrees in **one call**:
+   - **Fast 1-task shortcut (no nested worktree)**: if `Feature.track == 'fast'` and there is only **1** task in the entire graph (zero concurrent siblings), run it directly in `FT` (already an isolated git worktree — never main checkout) on `BRANCH`, passing `--no-merge` to `land-and-record` so compiled repos don't build a second `target/`/`node_modules`.
+   - Otherwise, for all file-touching claimed tasks (`code`, `test`, `harness`, `chore`), create/reuse their git worktrees in **one call**:
      ```bash
      python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...
      ```
@@ -121,7 +122,8 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
        relate-code task `<task-slug>`. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: ${CLAUDE_PLUGIN_ROOT}/agents/relate-code-implementer.md.
        ```
        Retain the subagent's handle (`sessionID` / agent resume ID).
-     - **Warm retry** (`retry` policy with an existing subagent handle from attempt 1): resume that implementer handle directly with a terse delta prompt carrying only the failed criteria (`Retry <task-slug>. Fix these failed criteria, re-run checks, rewrite <INBOX>/<task-slug>.json, reply done <task-slug>:\n- <criterion>`), avoiding cold-start re-reads.
+     - **Warm retry** (`retry` policy with an existing subagent handle from attempt 1 — ONLY after Step 4 recorded the failed attempt!): resume that implementer handle directly with a terse delta prompt carrying only the failed criteria (`Retry <task-slug>. Fix these failed criteria, re-run checks, rewrite <INBOX>/<task-slug>.json, reply done <task-slug>:\n- <criterion>`), avoiding cold-start re-reads.
+   - **Stay context-blind while subagents run**: do NOT read task diffs, deliverable JSONs, or agent files into the orchestrator context while waiting — end the turn and let the subagent wake you.
    - `model_hint` is advisory — do not apply a hardcoded model map; capture actual `model_used`, `harness_used`, `tokens_in`, `tokens_out`, and elapsed `duration_ms` from the subagent run.
 3. **ADAPTIVE REVIEW**: when an implementer finishes:
    - `failed <task-slug>: <reason>` or missing `<INBOX>/<task-slug>.json` → verdict `fail`.
@@ -135,9 +137,12 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
        ```
        - `ok: true` → `verdict: pass` with zero LLM reviewer spin-up.
        - `ok: false` only due to `out-of-scope change:` → promote to `targeted` LLM review; any missing/invalid output fails immediately.
-     - **`targeted`**: batch up to 4 finished `targeted` tasks (without letting a straggler stall) and dispatch a **fresh** `relate-code-reviewer` **in background** (`run_in_background: true` / `background: true`) with `[tier:targeted]`.
-     - **`deep`**: dispatch a **fresh** dedicated `relate-code-reviewer` alone **in background** with `[tier:deep]`.
-4. **LAND + RECORD + CLEANUP (single atomic script call)**:
+     - **`targeted`** / **`deep`**: dispatch a **fresh** `relate-code-reviewer` **in background** (`run_in_background: true` / `background: true`; batch up to 4 `targeted` tasks without letting a straggler stall; run `deep` alone) using this exact one-line prompt per task (never open `relate-code-reviewer.md` in the orchestrator):
+       ```text
+       relate-code task `<task-slug>` [tier:<targeted|deep>]. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: ${CLAUDE_PLUGIN_ROOT}/agents/relate-code-reviewer.md.
+       ```
+4. **LAND + RECORD + CLEANUP (ALWAYS run on BOTH pass and fail — before any retry!)**:
+   - **Never skip recording a failed attempt**: always run `orch.py land-and-record` (with `--no-merge` on fail) BEFORE re-dispatching a warm/cold retry, so every attempt's `TaskRun`, telemetry, and `failed_criteria` are persisted in the vault and `attempt` increments accurately (and so `dispatch.cypher` re-claims it cleanly).
    - Compute `completed_at`, `duration_ms`, and (on fail) `next_status` + optional `cancel_reason` according to `failure_policy` and `attempt`:
      - `retry` (`attempt < 2`) → `next_status: 'pending'` (keeps worktree + warm subagent handle)
      - `fallback` (`attempt < 2`) → `next_status: 'pending'` (pass `--drop-worktree` so next attempt forks fresh off `BRANCH` with a cold implementer)
