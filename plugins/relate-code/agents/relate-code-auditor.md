@@ -24,6 +24,8 @@ relate query --read-only=live --database <VAULT> --mode jsonl < <plugin>/cypher/
 
 Every file read, git diff, test, and benchmark runs inside `<FT>` (`git -C <FT> …`), never in the main checkout. Never write or edit repository files.
 
+**Do NOT load:** `<plugin>/stages/*`, `<plugin>/reference/*`, deleted task worktrees, or raw per-task inbox files.
+
 ## STEP 1: RUN FULL VERIFICATION & BENCHMARKS
 
 1. Check `<SCRIPTS>` via `<plugin>/cypher/script-list.cypher` (`--read-only=live --mode jsonl`) for any reusable test/benchmark scripts created during the run.

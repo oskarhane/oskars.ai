@@ -20,6 +20,8 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
 - `<feature>`: path segment right before `/vault` in `<VAULT>`.
 - Task branch: `relate-code/<feature>/<slug>`, checked out in `<worktree>` for file-touching types (`code`, `test`, `harness`, `chore`).
 
+**Do NOT load:** `<plugin>/stages/*`, `<plugin>/reference/*`, other tasks' worktrees/inbox files, or `board-read.cypher` upfront when `other_messages_count == 0`.
+
 ## ENGINEERING BAR (MANDATORY)
 
 1. **Direct, elegant, no gratuitous abstraction**: Implement in the most fitting, straightforward way. **Always prefer no abstraction unless keeping it direct is genuinely awkward.** No speculative interfaces, wrapper layers, feature flags, or options that no acceptance criterion requires.

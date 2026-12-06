@@ -42,7 +42,7 @@ Run in the task worktree before finishing:
 
 **Protocol**:
 1. Write a clean, self-contained, idempotent script atomically: write to `<feature-dir>/scripts/<kebab-name>.tmp.$$`, run `chmod +x` on the temp file, then `mv` it to `<feature-dir>/scripts/<kebab-name>` (never overwrite a live script in place).
-   - No interactive prompts; exit non-zero on failure; emit compact structured/filtered output.
+   - No interactive prompts; shell scripts must start with `set -euo pipefail`; exit non-zero on failure; emit compact structured/filtered output.
 2. Register it in the vault with `cypher/script-register.cypher` (fast write with retry).
 3. Announce it on the Agent Message Board (`cypher/board-post.cypher`, category `script`, ≤280 chars) with its exact invocation.
 4. Every agent inspects `script-list.cypher` (or `brief.cypher`'s `scripts`) and the Message Board at start of work and reuses existing scripts instead of repeating multi-step shell sequences.

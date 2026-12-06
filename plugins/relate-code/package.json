@@ -22,6 +22,7 @@
   "files": [
     "index.ts",
     "skills",
+    "stages",
     "agents",
     "reference",
     "cypher",

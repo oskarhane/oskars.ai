@@ -19,7 +19,9 @@ If `scripts` and `repo_gotchas` are both empty, report any `tooling_issues` and 
 Read existing `AGENTS.md`, `CLAUDE.md`, and the repo's script directory (`scripts/` or equivalent convention) to avoid duplicating anything already documented.
 
 Apply a strict filter:
-- **Keep durable scripts** that save real tokens/time across future sessions (repro helpers, scoped lint/test wrappers, isolated bench runners). Drop one-off scratch scripts.
+- **Docs over outputs (never promote past outputs as templates)**: promote only durable reusable scripts and verified codebase constraints/invariants — never copy past task deliverables or one-off PR summaries into repo docs.
+- **Single canonical home**: write repo-wide invariants once in `AGENTS.md` (or directory-level `AGENTS.md` matching `scope`); never duplicate rules into both `AGENTS.md` and `CLAUDE.md` (keep `CLAUDE.md` as `@AGENTS.md` or follow the repo's existing pointer convention).
+- **Keep durable scripts** that save real tokens/time across future sessions (repro helpers, scoped lint/test wrappers, isolated bench runners; shell scripts must start with `set -euo pipefail`). Drop one-off scratch scripts.
 - **Keep durable repo gotchas/invariants** — cite exact files/symbols, verify every cited path/symbol still exists in `HEAD` (`scope_exists != false`), and compress each to one terse bullet.
 - **Exclude `tooling_issues`** (external CLI/harness/codec bugs) from the repo PR — list them separately in your final report as candidate issues for the upstream tool instead of polluting `AGENTS.md`.
 - **Keep everything direct and concise**: never add speculative abstractions, verbose prose, or comments inside promoted scripts.

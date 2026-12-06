@@ -109,7 +109,8 @@ plugins/relate-code/
   agents/                      researcher, implementer, reviewer, auditor
   scripts/orch.py              Mechanical orchestrator helper (batch worktrees, auto-gate, atomic land+record+rollback; Python 3 stdlib)
   scripts/fleet.py             Fleet coordinator helper (dedupe, conflict-aware slot scheduler, stacked branches, Q&A batching, _shared cache, CLI fallback; Python 3 stdlib)
-  skills/                      relate-code, fleet, status, resume, cleanup
+  stages/                      ICM L2 per-stage contracts (00_triage.md … 06_pr.md — loaded on demand, never all upfront)
+  skills/                      relate-code (thin L1 router), fleet, distill, status, resume, cleanup
   templates/example.cypher     Worked example vault
   cypher.test.ts               Contract tests against real `relate` binary
   smoke.test.ts                OpenCode translation & registration tests

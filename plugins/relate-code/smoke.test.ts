@@ -1,4 +1,5 @@
 import assert from "node:assert"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
@@ -57,6 +58,15 @@ const ctx = {
 await plugin.setup(ctx)
 
 const UNTRANSLATED_REF = /\/relate-code:(relate-code|fleet|distill|status|resume|cleanup)\b/
+const STAGE_FILES = [
+  "00_triage.md",
+  "01_design.md",
+  "02_spec.md",
+  "03_extract.md",
+  "04_execute.md",
+  "05_audit.md",
+  "06_pr.md",
+] as const
 
 test("registers relate-code skills and commands", () => {
   assert.deepEqual(
@@ -93,7 +103,7 @@ test("translates paths, command refs, and every cypher script reference for Open
     assert.equal(skill.location, skill.path, `${skill.id}: location matches path`)
 
     const cypherMentions = [...skill.content.matchAll(/([^\s`"']*cypher\/[a-z0-9-]+\.(?:cypher|txt))/g)]
-    if (skill.id !== "relate-code-distill") {
+    if (!["relate-code", "relate-code-distill"].includes(skill.id)) {
       assert.ok(cypherMentions.length > 0, `${skill.id}: references at least one cypher asset`)
     }
     for (const m of cypherMentions) {
@@ -105,9 +115,25 @@ test("translates paths, command refs, and every cypher script reference for Open
   }
 })
 
-test("main skill references all bundled agent files and canonical schema path", () => {
+test("main skill is a thin ICM L1 router pointing to all 7 L2 stage contracts", () => {
   const main = skills.find((s) => s.id === "relate-code")
   assert.ok(main)
+  const rawMain = readFileSync(join(root, "skills", "relate-code", "SKILL.md"), "utf8")
+  assert.ok(rawMain.split("\n").length <= 60, "L1 router SKILL.md stays compact (<=60 lines)")
+  assert.ok(main.content.includes("Do NOT load:"))
+  assert.ok(main.content.includes("sessionID"))
+  assert.ok(main.content.includes("--read-only=live"))
+  for (const stage of STAGE_FILES) {
+    const stagePath = join(root, "stages", stage)
+    assert.ok(existsSync(stagePath), `stage file exists: ${stage}`)
+    assert.ok(main.content.includes(stagePath), `L1 router references ${stagePath}`)
+    const body = readFileSync(stagePath, "utf8")
+    assert.ok(body.split("\n").length <= 95, `${stage} stays under 95 lines`)
+    assert.ok(!body.includes("${CLAUDE_PLUGIN_ROOT}"), `${stage} stays harness-neutral (<plugin>)`)
+    for (const heading of ["## Inputs", "Do NOT load:", "## Process", "## Outputs", "## Check"]) {
+      assert.ok(body.includes(heading), `${stage} contains ${heading}`)
+    }
+  }
   for (const agent of [
     "relate-code-researcher",
     "relate-code-implementer",
@@ -116,14 +142,16 @@ test("main skill references all bundled agent files and canonical schema path", 
   ]) {
     const p = join(root, "agents", `${agent}.md`)
     assert.ok(main.content.includes(p), `references ${p}`)
+    assert.ok(readFileSync(p, "utf8").includes("Do NOT load:"), `${agent}.md carries Do NOT load guardrail`)
   }
-  assert.ok(main.content.includes(join(root, "cypher", "validate.cypher")))
-  assert.ok(main.content.includes(join(root, "scripts", "orch.py")))
-  assert.ok(main.content.includes("init-feature"))
-  assert.ok(main.content.includes("save-tasks"))
-  assert.ok(main.content.includes(join(root, "scripts", "fleet.py")))
-  assert.ok(main.content.includes("sessionID"))
-  assert.ok(main.content.includes("--read-only=live"))
+})
+
+test("resume, fleet, and distill skills wire stage contracts and helpers cleanly", () => {
+  const resume = skills.find((s) => s.id === "relate-code-resume")
+  assert.ok(resume)
+  for (const stage of STAGE_FILES) {
+    assert.ok(resume.content.includes(join(root, "stages", stage)), `resume routes directly to ${stage}`)
+  }
 
   const fleet = skills.find((s) => s.id === "relate-code-fleet")
   assert.ok(fleet)
@@ -137,13 +165,7 @@ test("main skill references all bundled agent files and canonical schema path", 
   assert.ok(distill)
   assert.ok(distill.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(distill.content.includes("distill-candidates"))
-})
-
-test("resume skill delegates via translated skill reference rather than raw disk read", () => {
-  const resume = skills.find((s) => s.id === "relate-code-resume")
-  assert.ok(resume)
-  assert.ok(resume.content.includes("`/relate-code`"))
-  assert.ok(!resume.content.includes("Read `${CLAUDE_PLUGIN_ROOT}/skills/relate-code/SKILL.md`"))
+  assert.ok(distill.content.includes("Docs over outputs"))
 })
 
 test("commands forward arguments to session.prompt", async () => {

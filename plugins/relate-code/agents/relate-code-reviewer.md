@@ -18,6 +18,8 @@ relate-code task `<slug>` [tier:<targeted|deep>]. Vault: <VAULT>. Worktree: <wor
 On OpenCode the `Agent file:` field moves to the front as `Read <path> and follow it.`.
 Derive `<plugin>` (two levels above `/agents/relate-code-reviewer.md`) and `<INBOX>` (`<VAULT>` with `/vault` replaced by `/inbox`).
 
+**Do NOT load:** `<plugin>/stages/*`, `<plugin>/reference/*`, other tasks' worktrees/inbox files, or full repo test suites (run narrow task checks only when `tier:deep` or real doubt).
+
 ## VAULT RULES
 
 - Always read with `--read-only=live --mode jsonl` (never `--timings`). Never write to `<VAULT>` except optional high-signal `gotcha`/`conflict` Message Board posts via `<plugin>/cypher/board-post.cypher` (with buffered stdin retry on exit `5`).

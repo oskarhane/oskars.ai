@@ -38,13 +38,15 @@ Recovery rules:
 
 ## Step 2: Continue automatically
 
-Load the `/relate-code:relate-code` skill via the skill mechanism (never read its raw `SKILL.md` off disk, so OpenCode runtime translations remain active) and continue cleanly from the preserved state:
-- If any `Task` is open (`pending` or `frontier` or `blocked`) → set `stage = 'execute'` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` and enter Stage 4.
-- Else dispatch by preserved `Feature.stage`:
-  - `triage` → Stage 0 (skipping already-created worktree/vault)
-  - `design` → Stage 1
-  - `spec` → Stage 2
-  - `extract` → Stage 3
-  - `execute` → Stage 4
-  - `audit` → Stage 5
-  - `pr` → Stage 6 (if `pr_number` already set, push any new commits and watch CI; else open draft PR).
+Set `<plugin>` = `${CLAUDE_PLUGIN_ROOT}` and read **only** the active stage contract directly (never load all stages upfront):
+- If any `Task` is open (`pending`, `frontier`, or `blocked`) → set `stage = 'execute'` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` and read `${CLAUDE_PLUGIN_ROOT}/stages/04_execute.md`.
+- Else read the stage file matching preserved `Feature.stage`:
+  - `triage` → `${CLAUDE_PLUGIN_ROOT}/stages/00_triage.md` (skipping already-created worktree/vault)
+  - `design` → `${CLAUDE_PLUGIN_ROOT}/stages/01_design.md`
+  - `spec` → `${CLAUDE_PLUGIN_ROOT}/stages/02_spec.md`
+  - `extract` → `${CLAUDE_PLUGIN_ROOT}/stages/03_extract.md`
+  - `execute` → `${CLAUDE_PLUGIN_ROOT}/stages/04_execute.md`
+  - `audit` → `${CLAUDE_PLUGIN_ROOT}/stages/05_audit.md`
+  - `pr` → `${CLAUDE_PLUGIN_ROOT}/stages/06_pr.md` (if `pr_number` already set, push any new commits and watch CI; else open draft PR).
+
+Apply the standing invariants from `/relate-code:relate-code` (always isolated worktree, context-blind orchestrator, auto-advance through Stage 6).
