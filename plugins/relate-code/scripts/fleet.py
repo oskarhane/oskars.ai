@@ -555,9 +555,13 @@ def cmd_promote_shared(args):
         key = (m["category"], m["scope"], m["text"])
         if key in index_by_key:
             entry = stored_notes[index_by_key[key]]
-            entry["uses"] = int(entry.get("uses", 1)) + 1
-            entry["last_seen"] = now
-            changed = True
+            sources = entry.get("sources") or ([entry["source_feature"]] if entry.get("source_feature") else [])
+            if feature_slug not in sources:
+                sources.append(feature_slug)
+                entry["sources"] = sources
+                entry["uses"] = len(sources)
+                entry["last_seen"] = now
+                changed = True
         else:
             stored_notes.append(
                 {
@@ -566,6 +570,7 @@ def cmd_promote_shared(args):
                     "text": m["text"],
                     "uses": 1,
                     "source_feature": feature_slug,
+                    "sources": [feature_slug],
                     "created_commit": commit_sha,
                     "at": now,
                     "last_seen": now,
