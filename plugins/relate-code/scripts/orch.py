@@ -233,6 +233,9 @@ def cmd_land_and_record(args):
     if str(verdict_path).startswith(str(inbox_path) + os.sep) and verdict_path.exists():
         verdict_path.unlink()
 
+    if not worktree and not no_merge:
+        worktree = list_worktrees_by_branch().get(task_branch)
+
     should_drop = bool(worktree) and (
         bool(row.get("completed")) or row.get("status") in ("failed", "cancelled") or drop_worktree
     )
