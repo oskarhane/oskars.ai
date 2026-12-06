@@ -7,7 +7,7 @@ UNION ALL
     {bad: NOT f.slug =~ '^[a-z0-9]+(-[a-z0-9]+)*$', check: 'bad-feature-slug', detail: f.slug + ': feature slug must be kebab-case'},
     {bad: NOT f.track IN ['fast', 'standard'], check: 'bad-track', detail: f.slug + ': invalid track ' + f.track},
     {bad: NOT f.stage IN ['triage', 'design', 'spec', 'extract', 'execute', 'audit', 'pr'], check: 'bad-stage', detail: f.slug + ': invalid stage ' + f.stage},
-    {bad: NOT f.status IN ['active', 'done', 'escalated', 'abandoned'], check: 'bad-feature-status', detail: f.slug + ': invalid status ' + f.status},
+    {bad: NOT f.status IN ['active', 'waiting_human', 'done', 'escalated', 'abandoned'], check: 'bad-feature-status', detail: f.slug + ': invalid status ' + f.status},
     {bad: f.ci_status IS NOT NULL AND NOT f.ci_status IN ['pending', 'green', 'red', 'unresolved'], check: 'bad-ci-status', detail: f.slug + ': invalid ci_status ' + coalesce(f.ci_status, '')}
   ] AS r
   WITH r WHERE r.bad
@@ -16,7 +16,7 @@ UNION ALL
   MATCH (n)
   WHERE size(labels(n)) <> 1 OR NOT any(l IN labels(n) WHERE l IN [
     'Feature', 'Input', 'Design', 'FeatureSpec', 'Acceptance',
-    'Decision', 'Task', 'TaskRun', 'Field', 'Message', 'Script', 'Symbol', 'Audit'
+    'Decision', 'Task', 'TaskRun', 'Field', 'Message', 'Script', 'Symbol', 'Audit', 'Question'
   ])
   RETURN 'unknown-node' AS check, 'node with labels [' + reduce(s = '', l IN labels(n) | s + ' ' + l) + ' ] is not in relate-code ontology' AS detail
 UNION ALL
@@ -78,6 +78,7 @@ UNION ALL
     OR (type(r) = 'DEFINES' AND x:Task AND y:Symbol)
     OR (type(r) = 'HAS_AUDIT' AND x:Feature AND y:Audit)
     OR (type(r) = 'AUDITED' AND x:Audit AND (y:Input OR y:Design OR y:FeatureSpec))
+    OR (type(r) = 'HAS_QUESTION' AND x:Feature AND y:Question)
   )
   RETURN 'bad-edge' AS check,
          type(r) + ' from ' + coalesce(x.slug, x.id, x.name, '?') + ' to ' + coalesce(y.slug, y.id, y.name, '?') + ' is not an allowed edge' AS detail
@@ -134,6 +135,9 @@ UNION ALL
 UNION ALL
   MATCH (a:Audit) WHERE NOT a.verdict IN ['pass', 'fail'] OR a.round < 1 OR a.duration_ms < 0
   RETURN 'bad-audit' AS check, a.name + ': invalid Audit fields' AS detail
+UNION ALL
+  MATCH (q:Question) WHERE NOT q.status IN ['open', 'answered'] OR NOT q.stage IN ['design', 'spec', 'extract', 'execute', 'audit', 'pr'] OR trim(q.text) = ''
+  RETURN 'bad-question' AS check, q.name + ': invalid Question fields' AS detail
 }
 RETURN check, detail
 ORDER BY check, detail;

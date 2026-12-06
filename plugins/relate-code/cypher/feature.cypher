@@ -10,6 +10,7 @@ RETURN f.slug AS slug,
        f.pr_url AS pr_url,
        f.pr_number AS pr_number,
        f.ci_status AS ci_status,
+       f.external_id AS external_id,
        COLLECT {
          MATCH (f)-[:FROM_INPUT]->(i:Input)
          WITH i ORDER BY i.id
@@ -50,4 +51,9 @@ RETURN f.slug AS slug,
            model_used: au.model_used, harness_used: au.harness_used, duration_ms: au.duration_ms,
            tokens_in: au.tokens_in, tokens_out: au.tokens_out, at: au.at
          }
-       } AS audits;
+       } AS audits,
+       COLLECT {
+         MATCH (f)-[:HAS_QUESTION]->(q:Question)
+         WITH q ORDER BY q.name
+         RETURN {id: q.name, text: q.text, options: coalesce(q.options, []), stage: q.stage, status: q.status, answer: q.answer, at: q.at}
+       } AS questions;

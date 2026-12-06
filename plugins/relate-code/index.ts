@@ -5,7 +5,7 @@ import type { Plugin } from "@opencode/plugin"
 
 const root = dirname(fileURLToPath(import.meta.url))
 
-const SLUGS = ["relate-code", "status", "resume", "cleanup"] as const
+const SLUGS = ["relate-code", "fleet", "status", "resume", "cleanup"] as const
 type Slug = (typeof SLUGS)[number]
 type SkillId = "relate-code" | `relate-code-${Exclude<Slug, "relate-code">}`
 

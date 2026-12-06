@@ -487,8 +487,8 @@ test("graph-scoped blackboard filters L0 by path/upstream/global, exposes L1 cou
   })
 })
 
-test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-record rollback", { skip: !hasRelate }, () => {
-  const orchPath = join(root, "scripts", "orch.mjs")
+test("orch.py manages worktrees, auto-gate scope checks, and atomic land-and-record rollback", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
   const base = mkdtempSync(join(tmpdir(), "relate-code-orch-"))
   const repo = join(base, "repo")
   const wt = join(base, "wt", "fast-csv-parser")
@@ -524,7 +524,7 @@ test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-re
     runRelate(vault, { stdin: script("dispatch.cypher") })
 
     const wtRes = spawnSync(
-      "node",
+      "python3",
       [orchPath, "worktrees", wt, "oskar/fast-csv-parser", "csv-bench-harness"],
       { cwd: repo, encoding: "utf8" },
     )
@@ -547,7 +547,7 @@ test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-re
     )
 
     const gateFail = spawnSync(
-      "node",
+      "python3",
       [orchPath, "auto-gate", vault, inbox, "oskar/fast-csv-parser", "csv-bench-harness", taskWt],
       { cwd: repo, encoding: "utf8" },
     )
@@ -561,7 +561,7 @@ test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-re
     git(["commit", "-m", "remove stray"], taskWt)
 
     const gatePass = spawnSync(
-      "node",
+      "python3",
       [orchPath, "auto-gate", vault, inbox, "oskar/fast-csv-parser", "csv-bench-harness", taskWt],
       { cwd: repo, encoding: "utf8" },
     )
@@ -574,7 +574,7 @@ test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-re
     const headBefore = git(["rev-parse", "HEAD"], ft)
 
     const rollbackRes = spawnSync(
-      "node",
+      "python3",
       [orchPath, "land-and-record", vault, inbox, ft, wt, "oskar/fast-csv-parser", "csv-bench-harness", verdictPath, "--worktree", taskWt],
       { cwd: repo, encoding: "utf8" },
     )
@@ -594,7 +594,7 @@ test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-re
     writeFileSync(verdictPath, JSON.stringify(baseVerdict()))
 
     const landRes = spawnSync(
-      "node",
+      "python3",
       [orchPath, "land-and-record", vault, inbox, ft, wt, "oskar/fast-csv-parser", "csv-bench-harness", verdictPath, "--worktree", taskWt],
       { cwd: repo, encoding: "utf8" },
     )

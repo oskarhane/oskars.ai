@@ -2,7 +2,7 @@
 description: Runs the full autonomous Relate Code workflow end-to-end inside an isolated git worktree backed by a local Relate Markdown vault — Triage (fast/standard), front-loaded Design + Decision log, FeatureSpec, test-first Task extraction, parallel worktree execution with adaptive review, live Agent Message Board, Code Mode scripts (3+ steps), per-task telemetry, end-to-end Audit, and Green Draft PR.
 ---
 
-Run the autonomous Relate Code pipeline for `$ARGUMENTS` (a prompt, Linear card/URL, GitHub issue URL, or file path).
+Run the autonomous Relate Code pipeline for `$ARGUMENTS` (a prompt, Linear card/URL, GitHub issue URL, or file path; optional flags: `--headless`, `--external-id <id>`, `--base <branch>`).
 
 **CRITICAL: run in the main conversation context, never inside a forked subagent.** This skill dispatches parallel subagents and owns vault lifecycle writes.
 
@@ -21,7 +21,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
 1. **Resolve input.** If `$ARGUMENTS` contains a file path, URL, Linear ID, or GitHub issue, fetch/read its full content now.
 2. **Derive slug & base branch.**
    - Slug: kebab-case, ≤4 words, outcome-focused (`streaming-csv-parser`).
-   - `BASE`: default branch via `gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || git branch --show-current`.
+   - `BASE`: `--base <branch>` if supplied (e.g. stacked fleet branch), else default branch via `gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || git branch --show-current`.
+   - `EXTERNAL_ID`: value of `--external-id <id>` when supplied (optional canonical tracker key such as `linear:ENG-142` or `github:org/repo#88`).
+   - `HEADLESS`: `true` if `--headless` is set (fleet-managed non-blocking mode).
 3. **Create/reuse feature git worktree (mandatory).**
    Resolve absolute paths:
    - `GC` = `git rev-parse --git-common-dir`
@@ -33,19 +35,21 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    Determine branch `<prefix>/<slug>` using project/user branch convention first (e.g. `oskar/` from CLAUDE.md/AGENTS.md, else dominant pattern in `git branch --list`, fallback `relate-code`).
    - If a worktree on `<branch>` already exists and `VAULT` exists → hand off to `/relate-code:resume <slug>`.
    - Else if `<branch>` exists unchecked-out → `git worktree add FT <branch>`.
-   - Else → `git worktree add FT -b <prefix>/<slug> HEAD`.
-4. **Initialize local Relate Markdown vault.**
+   - Else → `git worktree add FT -b <prefix>/<slug> "$BASE"`.
+4. **Initialize local Relate Markdown vault & bootstrap shared knowledge.**
    ```bash
    mkdir -p "$VAULT" "$SCRIPTS" "$INBOX"
    relate query --database "$VAULT" \
      --snapshot-format markdown \
      --markdown-body-properties "$(cat "${CLAUDE_PLUGIN_ROOT}/cypher/body-properties.txt")" \
      < "${CLAUDE_PLUGIN_ROOT}/cypher/schema.cypher"
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" bootstrap-shared "$WT" "$GC"
    ```
+   Seed any returned `shared_notes` into the vault via `${CLAUDE_PLUGIN_ROOT}/cypher/board-post.cypher` (`scope: "global"`, `author_task: "orchestrator"`).
 5. **Triage proportionality track (`fast | standard`)** per `${CLAUDE_PLUGIN_ROOT}/reference/adaptive-review.md`:
    - `fast`: small/focused change (1–3 files) or sharp, complete spec → skip research fan-out, skip unnecessary user prompts, write compact `Design` + `FeatureSpec` together, minimal tasks (1 task if one context cleanly owns it).
    - `standard`: multi-file feature, codebase integration, performance/memory critical, or underspecified input.
-6. **Persist `Feature` + `Input` nodes** in one `.begin` … `.commit` Cypher transaction (`base_branch: BASE`, `track: 'fast'|'standard'`, `stage: 'design'`, `status: 'active'`).
+6. **Persist `Feature` + `Input` nodes** in one `.begin` … `.commit` Cypher transaction (`base_branch: BASE`, optional `external_id: EXTERNAL_ID`, `track: 'fast'|'standard'`, `stage: 'design'`, `status: 'active'`).
 
 ## Stage 1: Design (Front-Loaded Alignment)
 
@@ -58,7 +62,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - **Architecture / key trade-offs**: only genuinely open choices.
 3. **Prompt user ONLY if needed (front-loaded).**
    - If clear (especially on `fast` or a thorough spec), ask nothing and proceed.
-   - If ambiguous or priorities are unstated, ask in concise batched rounds (≤5 questions per round). Fold answers in immediately.
+   - If `HEADLESS` is `true` and genuine ambiguities exist: persist one `(:Question {name: 'q-1', text, options, stage: 'design', status: 'open', at})` per question linked `(:Feature)-[:HAS_QUESTION]->(:Question)`, set `f.status = 'waiting_human'` (preserving `f.stage = 'design'`) in one transaction, reply `PARKED_QUESTIONS <slug> <count>`, and stop cleanly so the Fleet coordinator can batch questions without stalling other slots.
+   - Otherwise (interactive): ask in concise batched rounds (≤5 questions per round) and fold answers in immediately.
 4. **Persist `Design` + `Decision` nodes atomically.**
    In **one** `.begin` … `.commit` transaction:
    - Create `(:Design)` linked `(:Feature)-[:HAS_DESIGN]->(:Design)`.
@@ -115,7 +120,7 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
 2. **DISPATCH (parallel, warm retry handles)**:
    - For all file-touching claimed tasks (`code`, `test`, `harness`, `chore`), create/reuse their git worktrees in **one call**:
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/scripts/orch.mjs" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...
+     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...
      ```
      (Follow harness worktree placement instead when one is explicitly configured.)
    - For read-only types (`research`, `decision`, `verify`), pass `FT` (read-only).
@@ -135,7 +140,7 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
        - Otherwise use the task's `review_tier` (`auto | targeted | deep`).
      - **`auto`**: run the mechanical gate in one call:
        ```bash
-       node "${CLAUDE_PLUGIN_ROOT}/scripts/orch.mjs" auto-gate "$VAULT" "$INBOX" "$BRANCH" <task-slug> [worktree]
+       python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" auto-gate "$VAULT" "$INBOX" "$BRANCH" <task-slug> [worktree]
        ```
        - `ok: true` → `verdict: pass` with zero LLM reviewer spin-up.
        - `ok: false` only due to `out-of-scope change:` → promote to `targeted` LLM review; any missing/invalid output fails immediately.
@@ -149,7 +154,7 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
      - `escalate`, `stop`, or exhausted `retry`/`fallback` (`attempt >= 2`) → `next_status: 'failed'`
    - Write the verdict JSON to `<INBOX>/<task-slug>.verdict.json` (`slug`, `verdict`, `review_tier_used`, `failed_criteria`, `model_used`, `harness_used`, `started_at`, `completed_at`, `duration_ms`, optional `tokens_in`/`tokens_out`, and on fail `next_status`/`cancel_reason`) and run:
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/scripts/orch.mjs" land-and-record "$VAULT" "$INBOX" "$FT" "$WT" "$BRANCH" <task-slug> "<INBOX>/<task-slug>.verdict.json" [--worktree <worktree>] [--no-merge] [--drop-worktree]
+     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" land-and-record "$VAULT" "$INBOX" "$FT" "$WT" "$BRANCH" <task-slug> "<INBOX>/<task-slug>.verdict.json" [--worktree <worktree>] [--no-merge] [--drop-worktree]
      ```
      This atomically captures `PRE_MERGE_HEAD`, merges sequentially into `FT` (aborting & failing on conflict), executes `record.cypher` with exit-5 retry, rolls back `FT` on record error or downgrade, cleans `INBOX` only on exit `0`, and removes merged/terminal task worktrees and branches.
    - On `stop` policy with `status: 'failed'`, claim nothing more and drain in-flight tasks.
@@ -187,7 +192,7 @@ Run up to 3 audit rounds (fresh `relate-code-auditor` runs the full suite, bench
 5. Update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`pr_url`, `pr_number`, `ci_status: 'pending'`).
 6. **Watch CI & auto-fix loop (max 3 rounds)**:
    - Run `gh pr checks <pr_number> --watch --fail-fast` from `FT` (`run_in_background: true` / `background: true`).
-   - Exit `0` (green): update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'done'`, `ci_status: 'green'`, `completed_at`). Go to Final Report.
+   - Exit `0` (green): update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'done'`, `ci_status: 'green'`, `completed_at`), promote reusable scripts & global gotchas to `_shared/` (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$SCRIPTS" "$GC"`), and go to Final Report.
    - Non-zero (red): keep the orchestrator context-blind — never dump full raw CI logs into this context. Extract only the failing check name(s) and last ~30 error lines via filtered `gh` output (e.g. `gh run view <run-id> --log-failed | grep -E -i -C 2 'error|fail|assert|panic|exception' | tail -n 30`) or delegate log extraction to a read-only `relate-code-researcher` subagent.
      - If round cap hit → update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'escalated'`, `ci_status: 'unresolved'`, preserving `stage: 'pr'`), report failing checks & logs, and stop.
      - Otherwise, in **one** `.begin` … `.commit` transaction spawn remediation `Task` node(s) (`origin: 'ci'`) and set `f.stage = 'execute', f.ci_status = 'red'`. Validate via `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`, execute Stage 4 for the delta (which returns to Stage 6 step 6 because `pr_number` is set), push `git -C FT push`, update `ci_status: 'pending'`, and re-watch CI.

@@ -31,8 +31,9 @@ Recovery rules:
    - Otherwise (not merged): keep its surviving task worktree intact so earlier commits are reused, and reset it to `pending` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-status.cypher` (`--param 'update={"slugs":["..."],"status":"pending"}'`).
 2. Sweep any orphaned `relate-code/<slug>/*` worktrees whose task is already `completed` or `cancelled` (`git worktree remove --force`, `git branch -D`).
 3. Clear remaining stale `INBOX` files (`find "$INBOX" -type f -delete`).
-4. **Handle `escalated` status or `failed` tasks**:
+4. **Handle `waiting_human`, `escalated`, or `failed` tasks**:
    - If `Feature.status == 'done'` → report completion with PR URL and telemetry roll-up, then stop.
+   - If `Feature.status == 'waiting_human'`: check `questions` from `feature.cypher`. If any are still `open`, ask the user and record via `${CLAUDE_PLUGIN_ROOT}/cypher/answer-questions.cypher` (which automatically flips `status = 'active'` once all are answered). If all are already `answered`, fold the answers into `Design`/`Decision` nodes and continue.
    - If `Feature.status == 'escalated'` or any task is `failed`: show the escalation reason / last `failed_criteria` and ask the user whether to retry (reset failed task(s) to `pending`), skip (`cancelled`), or provide a new `Decision` to mutate the graph. Once resolved, set `Feature.status = 'active'` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher`.
 
 ## Step 2: Continue automatically

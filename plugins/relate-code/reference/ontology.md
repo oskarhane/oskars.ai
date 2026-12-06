@@ -53,10 +53,11 @@ Every node carries exactly **one** label from the table below (`Task.type` is a 
 - `base_branch` (string — base branch for diffs, audit, PR, and cleanup checks)
 - `track` (string: `fast | standard`)
 - `stage` (string: `triage | design | spec | extract | execute | audit | pr` — pipeline position only)
-- `status` (string: `active | done | escalated | abandoned` — run lifecycle only)
+- `status` (string: `active | waiting_human | done | escalated | abandoned` — run lifecycle only)
 - `pr_url` (string, optional)
 - `pr_number` (integer, optional)
 - `ci_status` (string, optional: `pending | green | red | unresolved`)
+- `external_id` (string, optional, unique — canonical tracker key such as `linear:ENG-142` or `github:org/repo#88`)
 - `created_at` (string, UTC ISO-8601)
 - `completed_at` (string, optional)
 
@@ -185,6 +186,21 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `tokens_in` (integer, optional)
 - `tokens_out` (integer, optional)
 - `at` (string)
+
+### `Question` (Headless / Fleet Human Q&A)
+- `name` (string, unique, `q-1`, `q-2`, … — Markdown vault filename key)
+- `text` (string, non-blank)
+- `options` (list of string, optional)
+- `stage` (string: `design | spec | extract | execute | audit | pr`)
+- `status` (string: `open | answered`)
+- `answer` (string, optional)
+- `at` (string, UTC ISO-8601)
+
+### Fleet Vault Ontology (`<git-common-dir>/relate-code/_fleet/<batch>/vault`)
+- `Batch`: `name`, `source`, `max_parallel`, `limit`, `budget_tokens` (optional), `status` (`active | paused | done`), `created_at`, `completed_at`.
+- `Issue`: `name`, `external_id`, `tracker` (`linear | github | custom`), `title`, `url`, `priority`, `predicted_paths`, `feature_slug`, `branch`, `base_branch`, `stacked_on`, `status` (`queued | claimed | running | waiting_human | pr_open | done | failed | skipped`), `pr_url`, `pr_number`, `skip_reason`, `at`.
+- `Session`: `name`, `backend` (`openchamber | cli`), `status` (`running | parked | done | failed`), `started_at`, `completed_at`, `tokens_in`, `tokens_out`.
+- Edges: `(:Batch)-[:CONTAINS]->(:Issue)`, `(:Issue)-[:DEPENDS_ON]->(:Issue)`, `(:Issue)-[:CONFLICTS_WITH]->(:Issue)`, `(:Issue)-[:RAN_IN]->(:Session)`.
 
 ## Relationships
 

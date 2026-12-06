@@ -77,4 +77,9 @@ relate_write() {
 | `cypher/script-register.cypher` | fast write (any) | Register Code Mode `Script` node |
 | `cypher/script-list.cypher` | `--read-only=live` | List registered Code Mode scripts |
 | `cypher/telemetry.cypher` | `--read-only=live` | Roll up duration and tokens across both `TaskRun` and `Audit` records |
-| `scripts/orch.mjs` | Node CLI (orch) | Deterministic batch worktrees, `auto`-tier scope+contract gate, and atomic land+record+rollback |
+| `cypher/answer-questions.cypher` | write (orch/fleet) | Record human answers on `Question` nodes and flip `waiting_human` → `active` |
+| `cypher/fleet-schema.cypher` | write (fleet init) | Constraints for Fleet vault (`Batch`, `Issue`, `Session`) |
+| `cypher/fleet-validate.cypher` | `--read-only=live` | Fleet vault invariant check |
+| `cypher/fleet-status.cypher` | `--read-only=live` | Full Fleet batch, issues, conflict/dep edges, sessions, token roll-up |
+| `scripts/orch.py` | Python 3 stdlib | Deterministic batch worktrees, `auto`-tier scope+contract gate, and atomic land+record+rollback |
+| `scripts/fleet.py` | Python 3 stdlib | Fleet vault init, dedupe+conflict ingest, stacked conflict-free slot claims, Q&A batching, `_shared` cache, CLI spawner |

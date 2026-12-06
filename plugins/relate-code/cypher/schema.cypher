@@ -14,6 +14,8 @@ CREATE CONSTRAINT feature_status_exists FOR (n:Feature) REQUIRE n.status IS NOT 
 CREATE CONSTRAINT feature_pr_url FOR (n:Feature) REQUIRE n.pr_url IS :: STRING;
 CREATE CONSTRAINT feature_pr_number FOR (n:Feature) REQUIRE n.pr_number IS :: INTEGER;
 CREATE CONSTRAINT feature_ci_status FOR (n:Feature) REQUIRE n.ci_status IS :: STRING;
+CREATE CONSTRAINT feature_external_id FOR (n:Feature) REQUIRE n.external_id IS UNIQUE;
+CREATE CONSTRAINT feature_external_id_type FOR (n:Feature) REQUIRE n.external_id IS :: STRING;
 CREATE CONSTRAINT feature_created_at FOR (n:Feature) REQUIRE n.created_at IS :: STRING;
 CREATE CONSTRAINT feature_created_at_exists FOR (n:Feature) REQUIRE n.created_at IS NOT NULL;
 CREATE CONSTRAINT feature_completed_at FOR (n:Feature) REQUIRE n.completed_at IS :: STRING;
@@ -199,3 +201,16 @@ CREATE CONSTRAINT audit_tokens_in FOR (n:Audit) REQUIRE n.tokens_in IS :: INTEGE
 CREATE CONSTRAINT audit_tokens_out FOR (n:Audit) REQUIRE n.tokens_out IS :: INTEGER;
 CREATE CONSTRAINT audit_at FOR (n:Audit) REQUIRE n.at IS :: STRING;
 CREATE CONSTRAINT audit_at_exists FOR (n:Audit) REQUIRE n.at IS NOT NULL;
+
+CREATE CONSTRAINT question_name FOR (n:Question) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT question_name_exists FOR (n:Question) REQUIRE n.name IS NOT NULL;
+CREATE CONSTRAINT question_text FOR (n:Question) REQUIRE n.text IS :: STRING;
+CREATE CONSTRAINT question_text_exists FOR (n:Question) REQUIRE n.text IS NOT NULL;
+CREATE CONSTRAINT question_options FOR (n:Question) REQUIRE n.options IS :: LIST<STRING NOT NULL>;
+CREATE CONSTRAINT question_stage FOR (n:Question) REQUIRE n.stage IS :: STRING;
+CREATE CONSTRAINT question_stage_exists FOR (n:Question) REQUIRE n.stage IS NOT NULL;
+CREATE CONSTRAINT question_status FOR (n:Question) REQUIRE n.status IS :: STRING;
+CREATE CONSTRAINT question_status_exists FOR (n:Question) REQUIRE n.status IS NOT NULL;
+CREATE CONSTRAINT question_answer FOR (n:Question) REQUIRE n.answer IS :: STRING;
+CREATE CONSTRAINT question_at FOR (n:Question) REQUIRE n.at IS :: STRING;
+CREATE CONSTRAINT question_at_exists FOR (n:Question) REQUIRE n.at IS NOT NULL;

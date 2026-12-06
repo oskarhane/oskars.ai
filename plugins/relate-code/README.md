@@ -29,6 +29,7 @@ Claude Code:
 
 ```
 /relate-code:relate-code <prompt | URL | path>
+/relate-code:fleet <Linear board / GitHub issues / list> [--limit 20] [--max-parallel 10]
 /relate-code:status [slug]
 /relate-code:resume <slug>
 /relate-code:cleanup <slug>
@@ -38,6 +39,7 @@ OpenCode:
 
 ```
 /relate-code <prompt | URL | path>
+/relate-code-fleet <Linear board / GitHub issues / list> [--limit 20] [--max-parallel 10]
 /relate-code-status [slug]
 /relate-code-resume <slug>
 /relate-code-cleanup <slug>
@@ -45,7 +47,7 @@ OpenCode:
 
 ## Install
 
-Requires the `relate` CLI (`>= 1.4.0`, with `--snapshot-format markdown` and `--read-only=live`) and `gh` (for Stage 6 PR creation):
+Requires the `relate` CLI (`>= 1.4.0`, with `--snapshot-format markdown` and `--read-only=live`), `python3` (`>= 3.9`, stdlib only — zero pip deps), and `gh` (for Stage 6 PR creation):
 
 ```bash
 curl -sSfL https://relatedb.ai/install.sh | bash
@@ -103,8 +105,9 @@ plugins/relate-code/
   reference/                   Normative ontology, Cypher operating rules, adaptive review & Code Mode
   cypher/                      Schema, body-properties, validate, dispatch, record, audit, feature, board, scripts, telemetry
   agents/                      researcher, implementer, reviewer, auditor
-  scripts/orch.mjs             Mechanical orchestrator helper (batch worktrees, auto-gate, atomic land+record+rollback)
-  skills/                      relate-code, status, resume, cleanup
+  scripts/orch.py              Mechanical orchestrator helper (batch worktrees, auto-gate, atomic land+record+rollback; Python 3 stdlib)
+  scripts/fleet.py             Fleet coordinator helper (dedupe, conflict-aware slot scheduler, stacked branches, Q&A batching, _shared cache, CLI fallback; Python 3 stdlib)
+  skills/                      relate-code, fleet, status, resume, cleanup
   templates/example.cypher     Worked example vault
   cypher.test.ts               Contract tests against real `relate` binary
   smoke.test.ts                OpenCode translation & registration tests

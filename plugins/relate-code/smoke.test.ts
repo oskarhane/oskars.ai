@@ -56,16 +56,16 @@ const ctx = {
 
 await plugin.setup(ctx)
 
-const UNTRANSLATED_REF = /\/relate-code:(relate-code|status|resume|cleanup)\b/
+const UNTRANSLATED_REF = /\/relate-code:(relate-code|fleet|status|resume|cleanup)\b/
 
 test("registers relate-code skills and commands", () => {
   assert.deepEqual(
     skills.map((s) => s.id),
-    ["relate-code", "relate-code-status", "relate-code-resume", "relate-code-cleanup"],
+    ["relate-code", "relate-code-fleet", "relate-code-status", "relate-code-resume", "relate-code-cleanup"],
   )
   assert.deepEqual(
     commands.map((c) => c.name),
-    ["relate-code", "relate-code-status", "relate-code-resume", "relate-code-cleanup"],
+    ["relate-code", "relate-code-fleet", "relate-code-status", "relate-code-resume", "relate-code-cleanup"],
   )
 })
 
@@ -103,10 +103,17 @@ test("main skill references all bundled agent files and canonical schema path", 
   }
   assert.ok(main.content.includes(join(root, "cypher", "schema.cypher")))
   assert.ok(main.content.includes(join(root, "cypher", "body-properties.txt")))
-  assert.ok(main.content.includes(join(root, "scripts", "orch.mjs")))
+  assert.ok(main.content.includes(join(root, "scripts", "orch.py")))
+  assert.ok(main.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(main.content.includes("sessionID"))
   assert.ok(main.content.includes("--snapshot-format markdown"))
   assert.ok(main.content.includes("--read-only=live"))
+
+  const fleet = skills.find((s) => s.id === "relate-code-fleet")
+  assert.ok(fleet)
+  assert.ok(fleet.content.includes(join(root, "scripts", "fleet.py")))
+  assert.ok(fleet.content.includes(join(root, "cypher", "fleet-validate.cypher")))
+  assert.ok(fleet.content.includes(join(root, "cypher", "fleet-status.cypher")))
 })
 
 test("resume skill delegates via translated skill reference rather than raw disk read", () => {

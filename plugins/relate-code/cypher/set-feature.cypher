@@ -1,7 +1,7 @@
 WITH $patch AS p
 MATCH (f:Feature)
 WHERE (p.stage IS NULL OR p.stage IN ['triage', 'design', 'spec', 'extract', 'execute', 'audit', 'pr'])
-  AND (p.status IS NULL OR p.status IN ['active', 'done', 'escalated', 'abandoned'])
+  AND (p.status IS NULL OR p.status IN ['active', 'waiting_human', 'done', 'escalated', 'abandoned'])
   AND (p.ci_status IS NULL OR p.ci_status IN ['pending', 'green', 'red', 'unresolved'])
 FOREACH (_ IN CASE WHEN p.stage IS :: STRING NOT NULL THEN [1] ELSE [] END | SET f.stage = p.stage)
 FOREACH (_ IN CASE WHEN p.status IS :: STRING NOT NULL THEN [1] ELSE [] END | SET f.status = p.status)
