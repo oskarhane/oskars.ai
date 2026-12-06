@@ -494,7 +494,7 @@ def cmd_promote_shared(args):
     scripts_index_file = shared_root / "scripts.json"
 
     _, _, _, frows = run_relate(fvault, "MATCH (f:Feature) RETURN f.name AS slug;", read_only=True)
-    feature_slug = frows[0]["slug"] if frows else fvault.parent.name
+    feature_slug = (frows[0].get("slug") if frows else None) or fvault.parent.name
     commit_sha = git_head_sha(repo_root)
     now = utc_now()
 
