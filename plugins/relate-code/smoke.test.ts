@@ -101,12 +101,12 @@ test("main skill references all bundled agent files and canonical schema path", 
     const p = join(root, "agents", `${agent}.md`)
     assert.ok(main.content.includes(p), `references ${p}`)
   }
-  assert.ok(main.content.includes(join(root, "cypher", "schema.cypher")))
-  assert.ok(main.content.includes(join(root, "cypher", "body-properties.txt")))
+  assert.ok(main.content.includes(join(root, "cypher", "validate.cypher")))
   assert.ok(main.content.includes(join(root, "scripts", "orch.py")))
+  assert.ok(main.content.includes("init-feature"))
+  assert.ok(main.content.includes("save-tasks"))
   assert.ok(main.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(main.content.includes("sessionID"))
-  assert.ok(main.content.includes("--snapshot-format markdown"))
   assert.ok(main.content.includes("--read-only=live"))
 
   const fleet = skills.find((s) => s.id === "relate-code-fleet")

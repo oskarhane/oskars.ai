@@ -62,8 +62,14 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
    - **Do NOT** run slow full-repo integration/e2e suites here unless `acceptance` explicitly requires it or you have real uncertainty (if uncertain, add `[uncertain]` to your final reply line so the orchestrator escalates to `deep` review).
    - Keep a short list of commands run in `checks_run`.
 7. **Post or resolve high-signal Message Board updates (optional, terse).**
-   - Only post (`<plugin>/cypher/board-post.cypher`) when you discovered a genuine `gotcha`, `workaround`, `conflict`, `cache`, or `script` that helps siblings/downstream tasks. Set `scope` to a repo path prefix (e.g. `"src/csv"`) whenever local, or `"global"` for repo-wide env/setup/scripts. ≤280 chars, max 5 messages per task. No status chatter.
-   - If your change permanently fixes a `gotcha` or `conflict` listed in `messages`, resolve it via `<plugin>/cypher/board-resolve.cypher` (`--param 'resolve={"id":"<msg-id>","by":"<slug>"}'`) so downstream tasks stop seeing stale warnings.
+   - Only post when you discovered a genuine `gotcha`, `workaround`, `conflict`, `cache`, or `script` that helps siblings/downstream tasks (set `scope` to a repo path prefix like `"src/csv"` whenever local, or `"global"` for repo-wide env/setup/scripts; ≤280 chars, max 5 messages per task; no status chatter):
+     ```bash
+     python3 <plugin>/scripts/orch.py post-msg <VAULT> <category> <scope> <slug> "<terse text>"
+     ```
+   - If your change permanently fixes a `gotcha` or `conflict` listed in `messages`, resolve it so downstream tasks stop seeing stale warnings:
+     ```bash
+     python3 <plugin>/scripts/orch.py resolve-msg <VAULT> <msg-id> <slug>
+     ```
 8. **Write atomic deliverable file.**
    Write valid JSON to `<INBOX>/<slug>.json.tmp`, then `mv` to `<INBOX>/<slug>.json`:
 

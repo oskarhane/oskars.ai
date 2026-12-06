@@ -617,3 +617,113 @@ test("orch.py manages worktrees, auto-gate scope checks, and atomic land-and-rec
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test("orch.py JSON stage writers (init-feature -> save-design -> save-spec -> save-tasks -> post-msg/resolve-msg) build a valid vault with zero hand-written Cypher", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
+  const base = mkdtempSync(join(tmpdir(), "relate-code-stages-"))
+  const vault = join(base, "vault")
+
+  const runOrch = (args: string[]) => {
+    const r = spawnSync("python3", [orchPath, ...args], { encoding: "utf8" })
+    assert.equal(r.status, 0, `orch.py ${args[0]} failed: ${r.stderr}`)
+    return JSON.parse(r.stdout.trim())
+  }
+
+  try {
+    const s0 = join(base, "stage0.json")
+    writeFileSync(
+      s0,
+      JSON.stringify({
+        name: "json-driven-feature",
+        branch: "oskar/json-driven-feature",
+        base_branch: "main",
+        track: "standard",
+        external_id: "linear:ENG-555",
+        input: { kind: "linear", source_ref: "ENG-555", raw_text: "Text with; semicolons & 'quotes'" },
+      }),
+    )
+    const r0 = runOrch(["init-feature", vault, s0])
+    assert.equal(r0.slug, "json-driven-feature")
+
+    const des = join(base, "design.json")
+    writeFileSync(
+      des,
+      JSON.stringify({
+        destination: "Zero raw Cypher needed in stages 0-3.",
+        priorities: ["correctness", "speed"],
+        architecture: "A".repeat(400) + "; with semicolons; and 'quotes'",
+        decisions: [
+          {
+            title: "Use JSON stage writers",
+            choice: "Parameterize via orch.py",
+            rationale: "Avoids Cypher escaping and splitting bugs.",
+            alternatives_ruled_out: ["hand-written multi-statement Cypher"],
+            decided_by: "agent",
+          },
+        ],
+      }),
+    )
+    const r1 = runOrch(["save-design", vault, des])
+    assert.equal(r1.design, "design-1")
+    assert.equal(r1.decisions_added, 1)
+    assert.ok(existsSync(join(vault, "Design", "design-1.md")), "400-char architecture still writes Design/design-1.md")
+
+    const sp = join(base, "spec.json")
+    writeFileSync(
+      sp,
+      JSON.stringify({
+        title: "JSON stage writers spec",
+        in_scope: ["init-feature", "save-design", "save-spec", "save-tasks"],
+        out_of_scope: [],
+        acceptance: [{ text: "All tests green", verification_method: "npm test" }],
+      }),
+    )
+    const r2 = runOrch(["save-spec", vault, sp])
+    assert.equal(r2.acceptance_added, 1)
+
+    const tasks = join(base, "tasks.json")
+    writeFileSync(
+      tasks,
+      JSON.stringify({
+        tasks: [
+          {
+            name: "step-one",
+            title: "First step",
+            type: "code",
+            acceptance: ["passes unit tests"],
+            test_plan: "run unit tests",
+            model_hint: "cheap",
+            review_tier: "auto",
+            paths: ["src/a.ts"],
+            outputs: [{ key: "artifact", shape: "<path>" }],
+            satisfies: ["a-1"],
+            governed_by: ["d-1"],
+          },
+          {
+            name: "step-two",
+            title: "Second step consuming first",
+            type: "test",
+            acceptance: ["integration passes"],
+            test_plan: "run integration",
+            model_hint: "medium",
+            review_tier: "targeted",
+            paths: ["src/b.ts"],
+            inputs: [{ key: "artifact", shape: "<path>", from_task: "step-one", from_key: "artifact" }],
+            outputs: [{ key: "ok", shape: "<bool>" }],
+            satisfies: ["a-1"],
+          },
+        ],
+      }),
+    )
+    const r3 = runOrch(["save-tasks", vault, tasks])
+    assert.equal(r3.created, 2)
+    assert.deepEqual(r3.violations, [], "auto-wired DEPENDS_ON/FROM passes validate.cypher cleanly")
+
+    const posted = runOrch(["post-msg", vault, "gotcha", "src/a.ts", "step-one", "Watch out; semicolons & quotes work!"])
+    assert.equal(posted.id, "m-step-one-1")
+    const resolved = runOrch(["resolve-msg", vault, posted.id, "step-two"])
+    assert.equal(resolved.resolved, true)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})

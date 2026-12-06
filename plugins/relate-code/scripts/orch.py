@@ -5,10 +5,15 @@ import random
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
+
+
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def run_git(args, cwd=None):
@@ -16,10 +21,12 @@ def run_git(args, cwd=None):
     return res.returncode, res.stdout.strip(), res.stderr.strip()
 
 
-def run_relate(vault, sql, read_only=False, params=None, fetch_params=None):
+def run_relate(vault, sql, read_only=False, params=None, fetch_params=None, extra_args=None):
     args = ["relate", "query", "--database", str(vault), "--mode", "jsonl"]
     if read_only:
         args.append("--read-only=live")
+    if extra_args:
+        args.extend(extra_args)
     for k, v in (params or {}).items():
         args.extend(["--param", f"{k}={json.dumps(v)}"])
     for k, p in (fetch_params or {}).items():
@@ -251,18 +258,409 @@ def cmd_land_and_record(args):
     )
 
 
+def cmd_init_feature(args):
+    if len(args) < 2:
+        raise RuntimeError("usage: orch.py init-feature <VAULT> <feature-json-file>")
+    vault = Path(args[0])
+    data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+    vault.mkdir(parents=True, exist_ok=True)
+    body_props = (CYPHER_DIR / "body-properties.txt").read_text(encoding="utf-8").strip()
+    schema_sql = (CYPHER_DIR / "schema.cypher").read_text(encoding="utf-8")
+
+    rc, _, err, _ = run_relate(
+        vault,
+        schema_sql,
+        extra_args=["--snapshot-format", "markdown", "--markdown-body-properties", body_props],
+    )
+    if rc != 0:
+        raise RuntimeError(f"schema init failed: {err}")
+
+    now = data.get("created_at") or utc_now()
+    inp = data.get("input") or {}
+    payload = {
+        "name": data["name"],
+        "branch": data["branch"],
+        "base_branch": data["base_branch"],
+        "track": data.get("track", "standard"),
+        "stage": data.get("stage", "design"),
+        "status": data.get("status", "active"),
+        "external_id": data.get("external_id"),
+        "created_at": now,
+        "input": {
+            "name": inp.get("name", "i-1"),
+            "kind": inp.get("kind", "prompt"),
+            "source_ref": inp.get("source_ref", "inline"),
+            "raw_text": inp.get("raw_text", ""),
+            "captured_at": inp.get("captured_at") or now,
+        },
+    }
+    sql = """
+    WITH $p AS p
+    CREATE (f:Feature {
+      name: p.name,
+      branch: p.branch,
+      base_branch: p.base_branch,
+      track: p.track,
+      stage: p.stage,
+      status: p.status,
+      created_at: p.created_at
+    })
+    FOREACH (_ IN CASE WHEN p.external_id IS :: STRING NOT NULL AND trim(p.external_id) <> '' THEN [1] ELSE [] END |
+      SET f.external_id = p.external_id)
+    CREATE (i:Input {
+      name: p.input.name,
+      kind: p.input.kind,
+      source_ref: p.input.source_ref,
+      raw_text: p.input.raw_text,
+      captured_at: p.input.captured_at
+    })
+    CREATE (f)-[:FROM_INPUT]->(i)
+    RETURN f.name AS slug, f.stage AS stage, f.track AS track, i.name AS input_id;
+    """
+    rc, _, err, rows = run_relate(vault, sql, params={"p": payload})
+    if rc != 0 or not rows:
+        raise RuntimeError(f"init-feature failed: {err}")
+    print(json.dumps(rows[0]))
+
+
+def cmd_save_design(args):
+    if len(args) < 2:
+        raise RuntimeError("usage: orch.py save-design <VAULT> <design-json-file>")
+    vault = Path(args[0])
+    data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+    now = data.get("created_at") or utc_now()
+
+    _, _, _, existing_decs = run_relate(vault, "MATCH (d:Decision) RETURN count(d) AS c;", read_only=True)
+    dec_offset = int(existing_decs[0]["c"]) if existing_decs else 0
+    decisions = []
+    for idx, d in enumerate(data.get("decisions") or [], start=1):
+        decisions.append(
+            {
+                "name": d.get("name") or f"d-{dec_offset + idx}",
+                "title": d["title"],
+                "choice": d["choice"],
+                "rationale": d["rationale"],
+                "alternatives_ruled_out": d.get("alternatives_ruled_out") or [],
+                "stage": d.get("stage", "design"),
+                "status": d.get("status", "active"),
+                "decided_by": d.get("decided_by", "agent"),
+                "at": d.get("at") or now,
+            }
+        )
+
+    payload = {
+        "name": data.get("name", "design-1"),
+        "destination": data["destination"],
+        "priorities": data.get("priorities") or ["correctness"],
+        "architecture": data.get("architecture", ""),
+        "constraints": data.get("constraints", ""),
+        "findings": data.get("findings", ""),
+        "created_at": now,
+        "next_stage": data.get("next_stage", "spec"),
+        "decisions": decisions,
+    }
+    sql = """
+    WITH $p AS p
+    MATCH (f:Feature)
+    CREATE (des:Design {
+      name: p.name,
+      destination: p.destination,
+      priorities: p.priorities,
+      architecture: p.architecture,
+      constraints: p.constraints,
+      findings: p.findings,
+      created_at: p.created_at
+    })
+    CREATE (f)-[:HAS_DESIGN]->(des)
+    FOREACH (d IN p.decisions |
+      CREATE (dec:Decision {
+        name: d.name,
+        title: d.title,
+        choice: d.choice,
+        rationale: d.rationale,
+        alternatives_ruled_out: d.alternatives_ruled_out,
+        stage: d.stage,
+        status: d.status,
+        decided_by: d.decided_by,
+        at: d.at
+      })
+      CREATE (dec)-[:GOVERNS]->(des)
+    )
+    SET f.stage = p.next_stage
+    RETURN des.name AS design, size(p.decisions) AS decisions_added, f.stage AS stage;
+    """
+    rc, _, err, rows = run_relate(vault, sql, params={"p": payload})
+    if rc != 0 or not rows:
+        raise RuntimeError(f"save-design failed: {err}")
+    print(json.dumps(rows[0]))
+
+
+def cmd_save_spec(args):
+    if len(args) < 2:
+        raise RuntimeError("usage: orch.py save-spec <VAULT> <spec-json-file>")
+    vault = Path(args[0])
+    data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+    now = data.get("created_at") or utc_now()
+
+    _, _, _, existing_decs = run_relate(vault, "MATCH (d:Decision) RETURN count(d) AS c;", read_only=True)
+    dec_offset = int(existing_decs[0]["c"]) if existing_decs else 0
+    decisions = []
+    for idx, d in enumerate(data.get("decisions") or [], start=1):
+        decisions.append(
+            {
+                "name": d.get("name") or f"d-{dec_offset + idx}",
+                "title": d["title"],
+                "choice": d["choice"],
+                "rationale": d["rationale"],
+                "alternatives_ruled_out": d.get("alternatives_ruled_out") or [],
+                "stage": d.get("stage", "spec"),
+                "status": d.get("status", "active"),
+                "decided_by": d.get("decided_by", "agent"),
+                "at": d.get("at") or now,
+            }
+        )
+
+    acceptances = []
+    for idx, a in enumerate(data.get("acceptance") or [], start=1):
+        acceptances.append(
+            {
+                "name": a.get("name") or f"a-{idx}",
+                "text": a["text"],
+                "verification_method": a["verification_method"],
+            }
+        )
+
+    payload = {
+        "name": data.get("name", "spec-1"),
+        "title": data["title"],
+        "in_scope": data.get("in_scope") or [],
+        "out_of_scope": data.get("out_of_scope") or [],
+        "integration_plan": data.get("integration_plan", ""),
+        "technologies": data.get("technologies") or [],
+        "test_strategy": data.get("test_strategy", ""),
+        "benchmark_strategy": data.get("benchmark_strategy", ""),
+        "created_at": now,
+        "next_stage": data.get("next_stage", "extract"),
+        "acceptance": acceptances,
+        "decisions": decisions,
+    }
+    sql = """
+    WITH $p AS p
+    MATCH (f:Feature)-[:HAS_DESIGN]->(des:Design)
+    CREATE (sp:FeatureSpec {
+      name: p.name,
+      title: p.title,
+      in_scope: p.in_scope,
+      out_of_scope: p.out_of_scope,
+      integration_plan: p.integration_plan,
+      technologies: p.technologies,
+      test_strategy: p.test_strategy,
+      benchmark_strategy: p.benchmark_strategy,
+      created_at: p.created_at
+    })
+    CREATE (f)-[:HAS_SPEC]->(sp)
+    CREATE (sp)-[:DERIVES_FROM]->(des)
+    FOREACH (a IN p.acceptance |
+      CREATE (acc:Acceptance {name: a.name, text: a.text, verification_method: a.verification_method})
+      CREATE (sp)-[:HAS_ACCEPTANCE]->(acc)
+    )
+    FOREACH (d IN p.decisions |
+      CREATE (dec:Decision {
+        name: d.name,
+        title: d.title,
+        choice: d.choice,
+        rationale: d.rationale,
+        alternatives_ruled_out: d.alternatives_ruled_out,
+        stage: d.stage,
+        status: d.status,
+        decided_by: d.decided_by,
+        at: d.at
+      })
+      CREATE (dec)-[:GOVERNS]->(sp)
+    )
+    SET f.stage = p.next_stage
+    RETURN sp.name AS spec, size(p.acceptance) AS acceptance_added, size(p.decisions) AS decisions_added, f.stage AS stage;
+    """
+    rc, _, err, rows = run_relate(vault, sql, params={"p": payload})
+    if rc != 0 or not rows:
+        raise RuntimeError(f"save-spec failed: {err}")
+    print(json.dumps(rows[0]))
+
+
+def cmd_save_tasks(args):
+    if len(args) < 2:
+        raise RuntimeError("usage: orch.py save-tasks <VAULT> <tasks-json-file>")
+    vault = Path(args[0])
+    data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+    raw_tasks = data.get("tasks") or []
+    next_stage = data.get("next_stage", "execute")
+
+    tasks = []
+    from_edges = []
+    dep_pairs = set()
+    satisfies_edges = []
+    governs_edges = []
+
+    for t in raw_tasks:
+        tname = t["name"]
+        outputs = [
+            {"name": f"{tname}.out.{o['key']}", "key": o["key"], "shape": o["shape"]}
+            for o in (t.get("outputs") or [])
+        ]
+        inputs = []
+        for inp in t.get("inputs") or []:
+            in_name = f"{tname}.in.{inp['key']}"
+            inputs.append({"name": in_name, "key": inp["key"], "shape": inp["shape"]})
+            if inp.get("from_task") and inp.get("from_key"):
+                from_edges.append({"in_name": in_name, "out_name": f"{inp['from_task']}.out.{inp['from_key']}"})
+                dep_pairs.add((tname, inp["from_task"]))
+        for acc_id in t.get("satisfies") or []:
+            satisfies_edges.append({"task": tname, "acc": acc_id})
+        for dec_id in t.get("governed_by") or []:
+            governs_edges.append({"dec": dec_id, "task": tname})
+
+        tasks.append(
+            {
+                "name": tname,
+                "title": t["title"],
+                "type": t["type"],
+                "status": t.get("status", "pending"),
+                "acceptance": t["acceptance"],
+                "test_plan": t["test_plan"],
+                "model_hint": t.get("model_hint", "medium"),
+                "review_tier": t.get("review_tier", "targeted"),
+                "failure_policy": t.get("failure_policy", "retry"),
+                "origin": t.get("origin", "planned"),
+                "paths": t.get("paths") or [],
+                "outputs": outputs,
+                "inputs": inputs,
+            }
+        )
+
+    deps = [{"from": a, "to": b} for a, b in sorted(dep_pairs)]
+    sql = """
+    WITH $tasks AS tasks, $deps AS deps, $froms AS froms, $sats AS sats, $govs AS govs, $next_stage AS next_stage
+    MATCH (f:Feature)
+    FOREACH (t IN tasks |
+      CREATE (n:Task {
+        name: t.name,
+        title: t.title,
+        type: t.type,
+        status: t.status,
+        acceptance: t.acceptance,
+        test_plan: t.test_plan,
+        model_hint: t.model_hint,
+        review_tier: t.review_tier,
+        failure_policy: t.failure_policy,
+        origin: t.origin,
+        paths: t.paths
+      })
+      FOREACH (o IN t.outputs |
+        CREATE (of:Field {name: o.name, key: o.key, shape: o.shape})
+        CREATE (n)-[:OUTPUT]->(of)
+      )
+      FOREACH (i IN t.inputs |
+        CREATE (inf:Field {name: i.name, key: i.key, shape: i.shape})
+        CREATE (n)-[:INPUT]->(inf)
+      )
+    )
+    FOREACH (_ IN CASE WHEN next_stage IS :: STRING NOT NULL AND trim(next_stage) <> '' THEN [1] ELSE [] END |
+      SET f.stage = next_stage)
+    WITH deps, froms, sats, govs
+    FOREACH (d IN deps |
+      MERGE (a:Task {name: d.from})
+      MERGE (b:Task {name: d.to})
+      MERGE (a)-[:DEPENDS_ON]->(b)
+    )
+    FOREACH (fr IN froms |
+      MERGE (inf:Field {name: fr.in_name})
+      MERGE (of:Field {name: fr.out_name})
+      MERGE (inf)-[:FROM]->(of)
+    )
+    FOREACH (s IN sats |
+      MERGE (t:Task {name: s.task})
+      MERGE (a:Acceptance {name: s.acc})
+      MERGE (t)-[:SATISFIES]->(a)
+    )
+    FOREACH (g IN govs |
+      MERGE (d:Decision {name: g.dec})
+      MERGE (t:Task {name: g.task})
+      MERGE (d)-[:GOVERNS]->(t)
+    )
+    RETURN size($tasks) AS created;
+    """
+    rc, _, err, rows = run_relate(
+        vault,
+        sql,
+        params={
+            "tasks": tasks,
+            "deps": deps,
+            "froms": from_edges,
+            "sats": satisfies_edges,
+            "govs": governs_edges,
+            "next_stage": next_stage,
+        },
+    )
+    if rc != 0:
+        raise RuntimeError(f"save-tasks failed: {err}")
+
+    val_sql = (CYPHER_DIR / "validate.cypher").read_text(encoding="utf-8")
+    vrc, _, verr, vrows = run_relate(vault, val_sql, read_only=True)
+    if vrc != 0:
+        raise RuntimeError(f"validate.cypher failed: {verr}")
+    out = {"created": len(tasks), "violations": vrows}
+    print(json.dumps(out))
+    if vrows:
+        sys.exit(2)
+
+
+def cmd_post_msg(args):
+    if len(args) < 5:
+        raise RuntimeError("usage: orch.py post-msg <VAULT> <category> <scope> <author> <text>")
+    vault, category, scope, author, text = args[0], args[1], args[2], args[3], " ".join(args[4:])
+    sql = (CYPHER_DIR / "board-post.cypher").read_text(encoding="utf-8")
+    rc, _, err, rows = run_relate(
+        vault,
+        sql,
+        params={"msg": {"category": category, "scope": scope, "author_task": author, "text": text}},
+    )
+    if rc != 0:
+        raise RuntimeError(f"post-msg failed: {err}")
+    print(json.dumps(rows[0] if rows else {"skipped": True}))
+
+
+def cmd_resolve_msg(args):
+    if len(args) < 3:
+        raise RuntimeError("usage: orch.py resolve-msg <VAULT> <msg-id> <by>")
+    vault, msg_id, by = args[0], args[1], args[2]
+    sql = (CYPHER_DIR / "board-resolve.cypher").read_text(encoding="utf-8")
+    rc, _, err, rows = run_relate(vault, sql, params={"resolve": {"id": msg_id, "by": by}})
+    if rc != 0 or not rows:
+        raise RuntimeError(f"resolve-msg failed: {err or 'no matching message'}")
+    print(json.dumps(rows[0]))
+
+
 def main():
     if len(sys.argv) < 2:
-        raise RuntimeError("usage: orch.py <worktrees|auto-gate|land-and-record> ...")
+        raise RuntimeError(
+            "usage: orch.py <init-feature|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
+        )
     cmd, rest = sys.argv[1], sys.argv[2:]
-    if cmd == "worktrees":
-        cmd_worktrees(rest)
-    elif cmd == "auto-gate":
-        cmd_auto_gate(rest)
-    elif cmd == "land-and-record":
-        cmd_land_and_record(rest)
-    else:
+    dispatch = {
+        "init-feature": cmd_init_feature,
+        "save-design": cmd_save_design,
+        "save-spec": cmd_save_spec,
+        "save-tasks": cmd_save_tasks,
+        "post-msg": cmd_post_msg,
+        "resolve-msg": cmd_resolve_msg,
+        "worktrees": cmd_worktrees,
+        "auto-gate": cmd_auto_gate,
+        "land-and-record": cmd_land_and_record,
+    }
+    fn = dispatch.get(cmd)
+    if not fn:
         raise RuntimeError(f"unknown command: {cmd}")
+    fn(rest)
 
 
 if __name__ == "__main__":

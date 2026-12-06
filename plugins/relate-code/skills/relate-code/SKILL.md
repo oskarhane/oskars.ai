@@ -33,23 +33,22 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - `INBOX` = `WT/inbox`
    - `FT` = `WT/tree` (or the harness's worktree convention if one is explicitly configured/established; resolve worktrees by branch, never hardcode assumptions).
    Determine branch `<prefix>/<slug>` using project/user branch convention first (e.g. `oskar/` from CLAUDE.md/AGENTS.md, else dominant pattern in `git branch --list`, fallback `relate-code`).
-   - If a worktree on `<branch>` already exists and `VAULT` exists → hand off to `/relate-code:resume <slug>`.
+   - If `cwd` is already an isolated git worktree on the target feature branch (e.g. spawned by `/relate-code:fleet` or OpenChamber `session.create(worktree: ...)`): reuse `FT = cwd` directly!
+   - Else if a worktree on `<branch>` already exists and `VAULT` exists → hand off to `/relate-code:resume <slug>`.
    - Else if `<branch>` exists unchecked-out → `git worktree add FT <branch>`.
    - Else → `git worktree add FT -b <prefix>/<slug> "$BASE"`.
-4. **Initialize local Relate Markdown vault & bootstrap shared knowledge.**
+4. **Triage proportionality track (`fast | standard`)** per `${CLAUDE_PLUGIN_ROOT}/reference/adaptive-review.md`:
+   - `fast`: small/focused change (1–3 files) or sharp, complete spec → skip research fan-out, skip unnecessary user prompts, minimal tasks (1 task if one context cleanly owns it).
+   - `standard`: multi-file feature, codebase integration, performance/memory critical, or underspecified input.
+5. **Initialize vault, bootstrap `_shared`, and persist `Feature` + `Input` in one call** (never hand-author raw Cypher for Stages 0–3 — use `orch.py` JSON commands to avoid escaping/splitting bugs):
+   Write `$WT/stage0.json` (`{name, branch, base_branch, external_id?, track, input: {kind, source_ref, raw_text}}`) and run:
    ```bash
-   mkdir -p "$VAULT" "$SCRIPTS" "$INBOX"
-   relate query --database "$VAULT" \
-     --snapshot-format markdown \
-     --markdown-body-properties "$(cat "${CLAUDE_PLUGIN_ROOT}/cypher/body-properties.txt")" \
-     < "${CLAUDE_PLUGIN_ROOT}/cypher/schema.cypher"
+   mkdir -p "$WT" "$SCRIPTS" "$INBOX"
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" init-feature "$VAULT" "$WT/stage0.json"
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" bootstrap-shared "$WT" "$GC"
    ```
-   Seed any returned `shared_notes` into the vault via `${CLAUDE_PLUGIN_ROOT}/cypher/board-post.cypher` (`scope: "global"`, `author_task: "orchestrator"`).
-5. **Triage proportionality track (`fast | standard`)** per `${CLAUDE_PLUGIN_ROOT}/reference/adaptive-review.md`:
-   - `fast`: small/focused change (1–3 files) or sharp, complete spec → skip research fan-out, skip unnecessary user prompts, write compact `Design` + `FeatureSpec` together, minimal tasks (1 task if one context cleanly owns it).
-   - `standard`: multi-file feature, codebase integration, performance/memory critical, or underspecified input.
-6. **Persist `Feature` + `Input` nodes** atomically in one Cypher statement (every label uses unique `name` as its primary key so Markdown vault filenames stay short and never use prose/body properties: `Feature {name: <slug>, base_branch: BASE, external_id?, track, stage: 'design', status: 'active', created_at}` and `Input {name: 'i-1', ...}`).
+   Seed any returned `shared_notes` via `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" post-msg "$VAULT" <cat> global orchestrator "<text>"`.
+   *(Tip for compiled repos like Rust: if `Cargo.toml` exists in `FT`, post a `global` `cache` note recommending `CARGO_TARGET_DIR=<FT>/target` so task worktrees reuse compiled dependencies.)*
 
 ## Stage 1: Design (Front-Loaded Alignment)
 
@@ -65,11 +64,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - If `HEADLESS` is `true` and genuine ambiguities exist: persist one `(:Question {name: 'q-1', text, options, stage: 'design', status: 'open', at})` per question linked `(:Feature)-[:HAS_QUESTION]->(:Question)`, set `f.status = 'waiting_human'` (preserving `f.stage = 'design'`) in one statement, reply `PARKED_QUESTIONS <slug> <count>`, and stop cleanly so the Fleet coordinator can batch questions without stalling other slots.
    - Otherwise (interactive): ask in concise batched rounds (≤5 questions per round) and fold answers in immediately.
 4. **Persist `Design` + `Decision` nodes atomically.**
-   In **one** Cypher statement (or heredoc with `.begin` / `.commit` on their own lines):
-   - Create `(:Design {name: 'design-1', ...})` linked `(:Feature)-[:HAS_DESIGN]->(:Design)`.
-   - Create **one `(:Decision)` node per settled decision** (`name: 'd-1'`, `'d-2'`, …, `stage: 'design'`, `status: 'active'`, `decided_by: 'user'|'agent'`, with `title`, `choice`, `rationale`, `alternatives_ruled_out`) linked `(:Decision)-[:GOVERNS]->(:Design)`.
-   - Set `f.stage = 'spec'`.
-   *(On `fast`, Stage 1 and Stage 2 may commit `Design` + `FeatureSpec` + `Acceptance` + `f.stage = 'extract'` together in one statement.)*
+   Write `$WT/design.json` (`{destination, priorities, architecture, constraints, findings, decisions: [{title, choice, rationale, alternatives_ruled_out, decided_by}]}`) and run:
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" save-design "$VAULT" "$WT/design.json"
+   ```
 5. **Auto-advance immediately to Stage 2.**
 
 ## Stage 2: Plan (`FeatureSpec`)
@@ -78,12 +76,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - Exact files, types, interfaces, and existing helpers to integrate with (and reuse).
    - Exact test runner, linter, typechecker, and benchmark infrastructure in `FT`.
 2. **Author & persist `FeatureSpec` + `Acceptance` nodes atomically.**
-   In **one** Cypher statement:
-   - Create `(:FeatureSpec {name: 'spec-1', ...})` linked `(:Feature)-[:HAS_SPEC]->(:FeatureSpec)` and `(:FeatureSpec)-[:DERIVES_FROM]->(:Design)`.
-   - Populate `in_scope`, `out_of_scope`, `integration_plan`, `technologies`, `test_strategy`, `benchmark_strategy` (aligned with `Design.priorities`).
-   - Create `(:Acceptance {name: 'a-1', text, verification_method})` nodes linked `(:FeatureSpec)-[:HAS_ACCEPTANCE]->(:Acceptance)`.
-   - Log any newly settled architectural/integration decisions as `(:Decision)` nodes (`stage: 'spec'`) governing `FeatureSpec`.
-   - Set `f.stage = 'extract'`.
+   Write `$WT/spec.json` (`{title, in_scope, out_of_scope, integration_plan, technologies, test_strategy, benchmark_strategy, acceptance: [{text, verification_method}], decisions?: [...]}`) and run:
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" save-spec "$VAULT" "$WT/spec.json"
+   ```
    Prompt the user *only* if deep code inspection uncovers a genuine contradiction, breaking change, or hidden scope choice.
 3. **Auto-advance immediately to Stage 3.**
 
@@ -91,23 +87,18 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
 
 1. **Decompose `Design` + `FeatureSpec` + `Decision`s into `Task` nodes.**
    - Narrowly scoped, crisp tasks — **never split for ceremony** (on `fast`, a single `code` task is often ideal).
-   - Apply the **cut test**: `B -[:DEPENDS_ON]-> A` exists *only* when B reads an `OUTPUT` `Field` of A via `INPUT -> Field -[:FROM]-> Field`. Independent tasks have no edge and run concurrently.
-   - Every `Task` carries only the `:Task` label (no secondary type labels) with unique `name: '<task-slug>'` and sets:
-     - `type`: `research | code | test | harness | decision | verify | chore`
-     - concrete, narrow `acceptance` bullets and explicit `test_plan` (how to prove what matters for this task)
-     - `model_hint`: `cheap | medium | large` (advisory only — no mapping table)
-     - `review_tier`: `auto` for isolated new files/tests/harnesses/chores; `targeted` for tasks integrating into existing codebase modules/shared interfaces; `deep` for high-risk concurrency/security/migration
-     - `failure_policy`: `retry | fallback | skip | escalate | stop`
-     - `origin: 'planned'`
-     - `paths`: list of expected repo path prefixes this task touches (e.g. `['src/csv.ts', 'src/csv.test.ts']`, or `[]` for read-only tasks) — drives both path-scoped blackboard briefs and `auto`-tier scope checks.
-   - Every `Field` gets unique `name: '<task-slug>.<in|out>.<key>'` and `key: '<key>'`.
+   - Apply the **cut test**: declare `inputs: [{key, shape, from_task, from_key}]` *only* when a task reads an upstream task's output (`orch.py save-tasks` auto-wires `Field` names, `FROM`, and `DEPENDS_ON` cleanly). Independent tasks have no `from_task` and run concurrently.
+   - Each task defines: `name` (kebab-case), `title`, `type` (`research|code|test|harness|decision|verify|chore`), concrete narrow `acceptance` bullets, `test_plan`, advisory `model_hint` (`cheap|medium|large`), `review_tier` (`auto` for isolated new files/tests/harnesses/chores; `targeted` for integrating into existing modules; `deep` for high-risk concurrency/security/migration), `failure_policy` (`retry|fallback|skip|escalate|stop`), `paths` (expected repo path prefixes), `outputs: [{key, shape}]`, `satisfies: ['a-1', ...]`, and optional `governed_by: ['d-1', ...]`.
 2. **Test- & benchmark-first harnessing.**
    - Whenever `Design.priorities` emphasizes performance, memory footprint, latency, or tricky correctness invariants, chart an upfront `harness` task (`type: 'harness'`) to build an isolated benchmark or test harness that implementation tasks measure against and Stage 5 executes.
 3. **Chart unresolved unknowns as `research` tasks.**
    - Anything needing live code probing or baseline measurement becomes a Wave 0 `research` task whose output can dynamically spawn or refine implementation tasks in Stage 4.
-4. **Write tasks & validate atomically.**
-   - Persist `Task`, `Field`, `DEPENDS_ON`, `FROM`, `SATISFIES`, `GOVERNS` edges and `f.stage = 'execute'` in **one** Cypher statement.
-   - Run `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher` (`--read-only=live`). Fix any violation rows until 0 rows return.
+4. **Write tasks & validate in one call.**
+   Write `$WT/tasks.json` (`{tasks: [...]}`) and run:
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" save-tasks "$VAULT" "$WT/tasks.json"
+   ```
+   `save-tasks` atomically writes every `Task`, `Field`, `FROM`, `DEPENDS_ON`, `SATISFIES`, and `GOVERNS`, advances `stage = 'execute'`, and runs `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher` (exiting non-zero if any violation exists). Fix any reported violation before proceeding.
 5. **Auto-advance immediately to Stage 4.**
 
 ## Stage 4: Execute (Dynamic Dataflow, Adaptive Review, Board, Code Mode, Telemetry)
