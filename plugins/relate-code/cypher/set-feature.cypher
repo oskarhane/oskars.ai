@@ -9,4 +9,4 @@ FOREACH (_ IN CASE WHEN p.ci_status IS :: STRING NOT NULL THEN [1] ELSE [] END |
 FOREACH (_ IN CASE WHEN p.pr_url IS :: STRING NOT NULL THEN [1] ELSE [] END | SET f.pr_url = p.pr_url)
 FOREACH (_ IN CASE WHEN p.pr_number IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET f.pr_number = p.pr_number)
 FOREACH (_ IN CASE WHEN p.completed_at IS :: STRING NOT NULL THEN [1] ELSE [] END | SET f.completed_at = p.completed_at)
-RETURN f.slug AS slug, f.stage AS stage, f.status AS status, f.pr_url AS pr_url, f.pr_number AS pr_number, f.ci_status AS ci_status;
+RETURN f.name AS slug, f.stage AS stage, f.status AS status, f.pr_url AS pr_url, f.pr_number AS pr_number, f.ci_status AS ci_status;

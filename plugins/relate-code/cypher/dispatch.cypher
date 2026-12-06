@@ -1,7 +1,7 @@
 MATCH (n:Task {status: 'pending'})
 WHERE NOT EXISTS { MATCH (n)-[:DEPENDS_ON]->(d:Task) WHERE NOT d.status IN ['completed', 'cancelled'] }
 SET n.status = 'in_progress'
-RETURN n.slug AS slug,
+RETURN n.name AS slug,
        n.type AS type,
        n.model_hint AS model_hint,
        n.review_tier AS review_tier,

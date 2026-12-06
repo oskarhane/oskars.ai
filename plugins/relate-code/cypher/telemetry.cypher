@@ -1,7 +1,7 @@
 CALL {
   MATCH (t:Task)-[:HAS_RUN]->(r:TaskRun)
   RETURN 'task' AS kind,
-         t.slug AS subject,
+         t.name AS subject,
          t.type AS type,
          t.model_hint AS model_hint,
          r.attempt AS round,

@@ -14,7 +14,7 @@ MERGE (sc:Script {name: name})
 ON CREATE SET sc.path = path, sc.purpose = purpose, sc.usage = usage, sc.created_by_task = author, sc.at = now
 ON MATCH SET sc.path = path, sc.purpose = purpose, sc.usage = usage, sc.at = now
 WITH sc, author
-OPTIONAL MATCH (t:Task {slug: author})
+OPTIONAL MATCH (t:Task {name: author})
 FOREACH (_ IN CASE WHEN t IS NOT NULL AND sc.created_by_task = author AND NOT EXISTS { MATCH (t)-[:CREATED_SCRIPT]->(sc) } THEN [1] ELSE [] END |
   CREATE (t)-[:CREATED_SCRIPT]->(sc))
 RETURN sc.name AS name, sc.path AS path, sc.purpose AS purpose, sc.usage AS usage, sc.created_by_task AS created_by_task, sc.at AS at;

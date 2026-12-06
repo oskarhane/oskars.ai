@@ -93,9 +93,20 @@ const baseVerdict = (overrides: Record<string, unknown> = {}): Record<string, un
   ...overrides,
 })
 
-test("markdown vault initializes cleanly and validates the worked example", { skip: !hasRelate }, () => {
+test("markdown vault initializes cleanly, uses short name-keyed filenames, and validates the worked example", { skip: !hasRelate }, () => {
   withSeededVault(({ vault }) => {
     assert.ok(existsSync(join(vault, "index.md")), "markdown snapshot created")
+    assert.ok(existsSync(join(vault, "Feature", "fast-csv-parser.md")), "Feature filename uses name, not base_branch")
+    assert.ok(existsSync(join(vault, "Design", "design-1.md")), "Design filename uses name, not architecture prose")
+    assert.ok(existsSync(join(vault, "Input", "i-1.md")), "Input filename uses name, not captured_at")
+    assert.ok(existsSync(join(vault, "FeatureSpec", "spec-1.md")), "FeatureSpec filename uses name")
+    assert.ok(existsSync(join(vault, "Decision", "d-1.md")), "Decision filename uses name")
+    assert.ok(existsSync(join(vault, "Acceptance", "a-1.md")), "Acceptance filename uses name")
+    assert.ok(existsSync(join(vault, "Task", "streaming-csv-scanner.md")), "Task filename uses name")
+    assert.ok(
+      existsSync(join(vault, "Field", "streaming-csv-scanner.in.bench_path.md")),
+      "Field filename uses name",
+    )
 
     const val = runRelate(vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
     assert.equal(val.status, 0, val.stderr)
@@ -301,7 +312,7 @@ test("message board deduplicates, assigns sequence IDs, enforces 5-post cap; scr
 
     const edges = runRelate(vault, {
       args: ["--read-only=live"],
-      stdin: "MATCH (t:Task)-[:CREATED_SCRIPT]->(sc:Script {name: 'run-bench.sh'}) RETURN t.slug AS slug;",
+      stdin: "MATCH (t:Task)-[:CREATED_SCRIPT]->(sc:Script {name: 'run-bench.sh'}) RETURN t.name AS slug;",
     })
     assert.deepEqual(edges.rows, [{ slug: "csv-bench-harness" }], "single CREATED_SCRIPT edge")
 
@@ -313,28 +324,26 @@ test("message board deduplicates, assigns sequence IDs, enforces 5-post cap; scr
 test("dynamic decisions appear in briefs, attention ignores cancelled passthrough, audit & feature scripts work", { skip: !hasRelate }, () => {
   withSeededVault(({ vault, inbox }) => {
     const mutate = runRelate(vault, {
-      stdin: `.begin
-        MATCH (old:Decision {id: 'd-1'}), (t1:Task {slug: 'csv-bench-harness'}), (t2:Task {slug: 'streaming-csv-scanner'}), (a1:Acceptance {id: 'a-1'})
+      stdin: `MATCH (old:Decision {name: 'd-1'}), (t1:Task {name: 'csv-bench-harness'}), (t2:Task {name: 'streaming-csv-scanner'}), (a1:Acceptance {name: 'a-1'})
         SET old.status = 'superseded'
         CREATE (d2:Decision {
-          id: 'd-2', title: 'Fast newline scan', choice: 'Use Buffer.indexOf for unquoted cells',
+          name: 'd-2', title: 'Fast newline scan', choice: 'Use Buffer.indexOf for unquoted cells',
           rationale: 'Profiling showed byte loop spent 60% time in unquoted cells.',
           alternatives_ruled_out: ['byte loop only'], stage: 'execute', status: 'active',
           decided_by: 'agent', at: '2026-12-06T10:15:00Z'
         })
         CREATE (d2)-[:SUPERSEDES]->(old)
         CREATE (t3:Task {
-          slug: 'csv-downstream', title: 'Downstream verification task', type: 'test',
+          name: 'csv-downstream', title: 'Downstream verification task', type: 'test',
           status: 'pending', acceptance: ['npm test passes'], test_plan: 'run test',
           model_hint: 'cheap', review_tier: 'auto', failure_policy: 'retry', origin: 'decision'
         })
         CREATE (t3)-[:DEPENDS_ON]->(t2)
-        CREATE (t3)-[:INPUT]->(:Field {id: 'csv-downstream.in.files', key: 'changed_files', shape: '<list>'})
-          -[:FROM]->(:Field {id: 'streaming-csv-scanner.out.tmp', key: 'tmp', shape: '<list>'})<-[:OUTPUT]-(t2)
-        CREATE (t3)-[:OUTPUT]->(:Field {id: 'csv-downstream.out.ok', key: 'ok', shape: '<bool>'})
+        CREATE (t3)-[:INPUT]->(:Field {name: 'csv-downstream.in.files', key: 'changed_files', shape: '<list>'})
+          -[:FROM]->(:Field {name: 'streaming-csv-scanner.out.tmp', key: 'tmp', shape: '<list>'})<-[:OUTPUT]-(t2)
+        CREATE (t3)-[:OUTPUT]->(:Field {name: 'csv-downstream.out.ok', key: 'ok', shape: '<bool>'})
         CREATE (t3)-[:SATISFIES]->(a1)
-        CREATE (d2)-[:SPAWNS]->(t3);
-        .commit`,
+        CREATE (d2)-[:SPAWNS]->(t3);`,
     })
     assert.equal(mutate.status, 0, mutate.stderr)
 
@@ -415,16 +424,14 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
 test("validate catches cut-test violations, reserved slug, missing output, extra labels, and invalid stage", { skip: !hasRelate }, () => {
   withSeededVault(({ vault }) => {
     const mutate = runRelate(vault, {
-      stdin: `.begin
-        MATCH (f:Feature), (t1:Task {slug: 'csv-bench-harness'})
+      stdin: `MATCH (f:Feature), (t1:Task {name: 'csv-bench-harness'})
         SET f.stage = 'done'
         CREATE (bad:Task:Code {
-          slug: 'vault', title: 'Bad task', type: 'code', status: 'pending',
+          name: 'vault', title: 'Bad task', type: 'code', status: 'pending',
           acceptance: ['passes'], test_plan: 'run test', model_hint: 'cheap',
           review_tier: 'auto', failure_policy: 'retry', origin: 'planned'
         })
-        CREATE (bad)-[:DEPENDS_ON]->(t1);
-        .commit`,
+        CREATE (bad)-[:DEPENDS_ON]->(t1);`,
     })
     assert.equal(mutate.status, 0, mutate.stderr)
 

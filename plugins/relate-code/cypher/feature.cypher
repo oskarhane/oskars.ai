@@ -1,7 +1,7 @@
 MATCH (f:Feature)
 OPTIONAL MATCH (f)-[:HAS_DESIGN]->(d:Design)
 OPTIONAL MATCH (f)-[:HAS_SPEC]->(sp:FeatureSpec)
-RETURN f.slug AS slug,
+RETURN f.name AS slug,
        f.branch AS branch,
        f.base_branch AS base_branch,
        f.track AS track,
@@ -13,31 +13,31 @@ RETURN f.slug AS slug,
        f.external_id AS external_id,
        COLLECT {
          MATCH (f)-[:FROM_INPUT]->(i:Input)
-         WITH i ORDER BY i.id
-         RETURN {id: i.id, kind: i.kind, source_ref: i.source_ref, raw_text: i.raw_text}
+         WITH i ORDER BY i.name
+         RETURN {id: i.name, kind: i.kind, source_ref: i.source_ref, raw_text: i.raw_text}
        } AS inputs,
        CASE WHEN d IS NOT NULL THEN {
-         id: d.id, destination: d.destination, priorities: d.priorities,
+         id: d.name, destination: d.destination, priorities: d.priorities,
          architecture: d.architecture, constraints: d.constraints, findings: d.findings
        } ELSE null END AS design,
        CASE WHEN sp IS NOT NULL THEN {
-         id: sp.id, title: sp.title, in_scope: sp.in_scope, out_of_scope: sp.out_of_scope,
+         id: sp.name, title: sp.title, in_scope: sp.in_scope, out_of_scope: sp.out_of_scope,
          integration_plan: sp.integration_plan, technologies: sp.technologies,
          test_strategy: sp.test_strategy, benchmark_strategy: sp.benchmark_strategy
        } ELSE null END AS spec,
        COLLECT {
          MATCH (sp)-[:HAS_ACCEPTANCE]->(a:Acceptance)
-         WITH a ORDER BY a.id
+         WITH a ORDER BY a.name
          RETURN {
-           id: a.id, text: a.text, verification_method: a.verification_method,
-           tasks: COLLECT { MATCH (t:Task)-[:SATISFIES]->(a) WITH t ORDER BY t.slug RETURN {slug: t.slug, status: t.status} }
+           id: a.name, text: a.text, verification_method: a.verification_method,
+           tasks: COLLECT { MATCH (t:Task)-[:SATISFIES]->(a) WITH t ORDER BY t.name RETURN {slug: t.name, status: t.status} }
          }
        } AS acceptance,
        COLLECT {
          MATCH (dec:Decision)
-         WITH dec ORDER BY dec.id
+         WITH dec ORDER BY dec.name
          RETURN {
-           id: dec.id, title: dec.title, choice: dec.choice, rationale: dec.rationale,
+           id: dec.name, title: dec.title, choice: dec.choice, rationale: dec.rationale,
            alternatives_ruled_out: dec.alternatives_ruled_out, stage: dec.stage,
            status: dec.status, decided_by: dec.decided_by, at: dec.at
          }

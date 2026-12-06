@@ -1,6 +1,6 @@
-CREATE CONSTRAINT feature_slug FOR (n:Feature) REQUIRE n.slug IS UNIQUE;
-CREATE CONSTRAINT feature_slug_exists FOR (n:Feature) REQUIRE n.slug IS NOT NULL;
-CREATE CONSTRAINT feature_slug_type FOR (n:Feature) REQUIRE n.slug IS :: STRING;
+CREATE CONSTRAINT feature_name FOR (n:Feature) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT feature_name_exists FOR (n:Feature) REQUIRE n.name IS NOT NULL;
+CREATE CONSTRAINT feature_name_type FOR (n:Feature) REQUIRE n.name IS :: STRING;
 CREATE CONSTRAINT feature_branch FOR (n:Feature) REQUIRE n.branch IS :: STRING;
 CREATE CONSTRAINT feature_branch_exists FOR (n:Feature) REQUIRE n.branch IS NOT NULL;
 CREATE CONSTRAINT feature_base_branch FOR (n:Feature) REQUIRE n.base_branch IS :: STRING;
@@ -20,8 +20,8 @@ CREATE CONSTRAINT feature_created_at FOR (n:Feature) REQUIRE n.created_at IS :: 
 CREATE CONSTRAINT feature_created_at_exists FOR (n:Feature) REQUIRE n.created_at IS NOT NULL;
 CREATE CONSTRAINT feature_completed_at FOR (n:Feature) REQUIRE n.completed_at IS :: STRING;
 
-CREATE CONSTRAINT input_id FOR (n:Input) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT input_id_exists FOR (n:Input) REQUIRE n.id IS NOT NULL;
+CREATE CONSTRAINT input_name FOR (n:Input) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT input_name_exists FOR (n:Input) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT input_kind FOR (n:Input) REQUIRE n.kind IS :: STRING;
 CREATE CONSTRAINT input_kind_exists FOR (n:Input) REQUIRE n.kind IS NOT NULL;
 CREATE CONSTRAINT input_source_ref FOR (n:Input) REQUIRE n.source_ref IS :: STRING;
@@ -31,8 +31,8 @@ CREATE CONSTRAINT input_raw_text_exists FOR (n:Input) REQUIRE n.raw_text IS NOT 
 CREATE CONSTRAINT input_captured_at FOR (n:Input) REQUIRE n.captured_at IS :: STRING;
 CREATE CONSTRAINT input_captured_at_exists FOR (n:Input) REQUIRE n.captured_at IS NOT NULL;
 
-CREATE CONSTRAINT design_id FOR (n:Design) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT design_id_exists FOR (n:Design) REQUIRE n.id IS NOT NULL;
+CREATE CONSTRAINT design_name FOR (n:Design) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT design_name_exists FOR (n:Design) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT design_destination FOR (n:Design) REQUIRE n.destination IS :: STRING;
 CREATE CONSTRAINT design_destination_exists FOR (n:Design) REQUIRE n.destination IS NOT NULL;
 CREATE CONSTRAINT design_priorities FOR (n:Design) REQUIRE n.priorities IS :: LIST<STRING NOT NULL>;
@@ -43,8 +43,8 @@ CREATE CONSTRAINT design_findings FOR (n:Design) REQUIRE n.findings IS :: STRING
 CREATE CONSTRAINT design_created_at FOR (n:Design) REQUIRE n.created_at IS :: STRING;
 CREATE CONSTRAINT design_created_at_exists FOR (n:Design) REQUIRE n.created_at IS NOT NULL;
 
-CREATE CONSTRAINT spec_id FOR (n:FeatureSpec) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT spec_id_exists FOR (n:FeatureSpec) REQUIRE n.id IS NOT NULL;
+CREATE CONSTRAINT spec_name FOR (n:FeatureSpec) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT spec_name_exists FOR (n:FeatureSpec) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT spec_title FOR (n:FeatureSpec) REQUIRE n.title IS :: STRING;
 CREATE CONSTRAINT spec_title_exists FOR (n:FeatureSpec) REQUIRE n.title IS NOT NULL;
 CREATE CONSTRAINT spec_in_scope FOR (n:FeatureSpec) REQUIRE n.in_scope IS :: LIST<STRING NOT NULL>;
@@ -58,15 +58,15 @@ CREATE CONSTRAINT spec_benchmark_strategy FOR (n:FeatureSpec) REQUIRE n.benchmar
 CREATE CONSTRAINT spec_created_at FOR (n:FeatureSpec) REQUIRE n.created_at IS :: STRING;
 CREATE CONSTRAINT spec_created_at_exists FOR (n:FeatureSpec) REQUIRE n.created_at IS NOT NULL;
 
-CREATE CONSTRAINT acceptance_id FOR (n:Acceptance) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT acceptance_id_exists FOR (n:Acceptance) REQUIRE n.id IS NOT NULL;
+CREATE CONSTRAINT acceptance_name FOR (n:Acceptance) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT acceptance_name_exists FOR (n:Acceptance) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT acceptance_text FOR (n:Acceptance) REQUIRE n.text IS :: STRING;
 CREATE CONSTRAINT acceptance_text_exists FOR (n:Acceptance) REQUIRE n.text IS NOT NULL;
 CREATE CONSTRAINT acceptance_verification FOR (n:Acceptance) REQUIRE n.verification_method IS :: STRING;
 CREATE CONSTRAINT acceptance_verification_exists FOR (n:Acceptance) REQUIRE n.verification_method IS NOT NULL;
 
-CREATE CONSTRAINT decision_id FOR (n:Decision) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT decision_id_exists FOR (n:Decision) REQUIRE n.id IS NOT NULL;
+CREATE CONSTRAINT decision_name FOR (n:Decision) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT decision_name_exists FOR (n:Decision) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT decision_title FOR (n:Decision) REQUIRE n.title IS :: STRING;
 CREATE CONSTRAINT decision_title_exists FOR (n:Decision) REQUIRE n.title IS NOT NULL;
 CREATE CONSTRAINT decision_choice FOR (n:Decision) REQUIRE n.choice IS :: STRING;
@@ -83,8 +83,8 @@ CREATE CONSTRAINT decision_by_exists FOR (n:Decision) REQUIRE n.decided_by IS NO
 CREATE CONSTRAINT decision_at FOR (n:Decision) REQUIRE n.at IS :: STRING;
 CREATE CONSTRAINT decision_at_exists FOR (n:Decision) REQUIRE n.at IS NOT NULL;
 
-CREATE CONSTRAINT task_slug FOR (n:Task) REQUIRE n.slug IS UNIQUE;
-CREATE CONSTRAINT task_slug_exists FOR (n:Task) REQUIRE n.slug IS NOT NULL;
+CREATE CONSTRAINT task_name FOR (n:Task) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT task_name_exists FOR (n:Task) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT task_title FOR (n:Task) REQUIRE n.title IS :: STRING;
 CREATE CONSTRAINT task_title_exists FOR (n:Task) REQUIRE n.title IS NOT NULL;
 CREATE CONSTRAINT task_type FOR (n:Task) REQUIRE n.type IS :: STRING;
@@ -131,8 +131,8 @@ CREATE CONSTRAINT taskrun_checks_run FOR (n:TaskRun) REQUIRE n.checks_run IS :: 
 CREATE CONSTRAINT taskrun_at FOR (n:TaskRun) REQUIRE n.at IS :: STRING;
 CREATE CONSTRAINT taskrun_at_exists FOR (n:TaskRun) REQUIRE n.at IS NOT NULL;
 
-CREATE CONSTRAINT field_id FOR (n:Field) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT field_id_exists FOR (n:Field) REQUIRE n.id IS NOT NULL;
+CREATE CONSTRAINT field_name FOR (n:Field) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT field_name_exists FOR (n:Field) REQUIRE n.name IS NOT NULL;
 CREATE CONSTRAINT field_key FOR (n:Field) REQUIRE n.key IS :: STRING;
 CREATE CONSTRAINT field_key_exists FOR (n:Field) REQUIRE n.key IS NOT NULL;
 CREATE CONSTRAINT field_shape FOR (n:Field) REQUIRE n.shape IS :: STRING;

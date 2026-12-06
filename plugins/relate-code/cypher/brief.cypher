@@ -1,4 +1,4 @@
-MATCH (n:Task {slug: $slug})
+MATCH (n:Task {name: $slug})
 OPTIONAL MATCH (d:Design)
 WITH n, d,
      COLLECT {
@@ -6,7 +6,7 @@ WITH n, d,
        WITH m,
             CASE
               WHEN any(p IN coalesce(n.paths, []) WHERE p STARTS WITH m.scope OR m.scope STARTS WITH p) THEN 0
-              WHEN EXISTS { MATCH (n)-[:DEPENDS_ON*]->(u:Task {slug: m.author_task}) } THEN 1
+              WHEN EXISTS { MATCH (n)-[:DEPENDS_ON*]->(u:Task {name: m.author_task}) } THEN 1
               WHEN m.scope = 'global' THEN 2
               ELSE 9
             END AS rank
@@ -15,7 +15,7 @@ WITH n, d,
        RETURN {id: m.name, category: m.category, scope: m.scope, text: m.text, author_task: m.author_task, at: m.at}
      } AS scoped_messages,
      COUNT { MATCH (m:Message {resolved: false}) } AS total_unresolved
-RETURN n.slug AS slug,
+RETURN n.name AS slug,
        n.title AS title,
        n.type AS type,
        n.acceptance AS acceptance,
@@ -32,14 +32,14 @@ RETURN n.slug AS slug,
             OR (dec)-[:GOVERNS]->(:FeatureSpec)
             OR (dec)-[:SPAWNS]->(n)
             OR EXISTS { MATCH (dec)-[:SUPERSEDES*]->(old:Decision) WHERE (old)-[:GOVERNS]->(n) OR (old)-[:GOVERNS]->(:Design) OR (old)-[:GOVERNS]->(:FeatureSpec) }
-         WITH DISTINCT dec ORDER BY dec.id
-         RETURN {id: dec.id, title: dec.title, choice: dec.choice, rationale: dec.rationale}
+         WITH DISTINCT dec ORDER BY dec.name
+         RETURN {id: dec.name, title: dec.title, choice: dec.choice, rationale: dec.rationale}
        } AS decisions,
        COLLECT {
          MATCH (n)-[:INPUT]->(i:Field)
          OPTIONAL MATCH (i)-[:FROM]->(o:Field)<-[:OUTPUT]-(u:Task)
          WITH i, o, u ORDER BY i.key
-         RETURN {key: i.key, shape: i.shape, from: o.id, value: o.value}
+         RETURN {key: i.key, shape: i.shape, from: o.name, value: o.value}
        } AS inputs,
        COLLECT {
          MATCH (n)-[:OUTPUT]->(f:Field)

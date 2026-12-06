@@ -25,11 +25,11 @@ relate query --database "$VAULT" \
   < <plugin>/cypher/schema.cypher
 ```
 
-Markdown body properties keep long prose readable as Markdown body / `##` sections while every structured property remains queryable in Cypher. All IDs are globally unique (`Feature.slug`, `i-1`, `design-1`, `spec-1`, `a-1`, `d-1`, `Task.slug`, `<task>.in.<key>`/`<task>.out.<key>`, `<task>.run.<n>`, `m-<author>-<n>`, `Script.name`, `Symbol.id`, `audit-<round>`) so Markdown vault filenames never collide and the vault can later be pushed to a central store via `relate push`.
+Markdown body properties keep long prose readable as Markdown body / `##` sections while every structured property remains queryable in Cypher. **Every node label in the ontology uses `name` as its unique primary key** (`Feature.name`, `Input.name`, `Design.name`, `FeatureSpec.name`, `Acceptance.name`, `Decision.name`, `Task.name`, `Field.name`, `TaskRun.name`, `Message.name`, `Script.name`, `Symbol.name`, `Audit.name`, `Question.name`, `Batch.name`, `Issue.name`, `Session.name`). Relate's Markdown vault codec always selects `name` over `title` and body properties, guaranteeing short, collision-free `.md` filenames (never prose filenames like `Design/<architecture>.md`) and clean `relate push` identity.
 
 ## Nodes
 
-Every node carries exactly **one** label from the table below (`Task.type` is a property, not a secondary label).
+Every node carries exactly **one** label from the table below (`Task.type` is a property, not a secondary label). Every label uses unique `name` as its primary key (read queries alias `name` as `slug` or `id` where helpful).
 
 | Label | Meaning | Cardinality |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Every node carries exactly **one** label from the table below (`Task.type` is a 
 | `Audit` | One end-of-feature audit pass | 0+ |
 
 ### `Feature`
-- `slug` (string, unique, kebab-case, immutable)
+- `name` (string, unique, kebab-case feature slug, immutable)
 - `branch` (string)
 - `base_branch` (string — base branch for diffs, audit, PR, and cleanup checks)
 - `track` (string: `fast | standard`)
@@ -62,14 +62,14 @@ Every node carries exactly **one** label from the table below (`Task.type` is a 
 - `completed_at` (string, optional)
 
 ### `Input`
-- `id` (string, unique, e.g. `i-1`)
+- `name` (string, unique, e.g. `i-1`)
 - `kind` (string: `prompt | linear | github | file | url`)
 - `source_ref` (string, e.g. URL, issue key, path, or `inline`)
 - `raw_text` (string)
 - `captured_at` (string)
 
 ### `Design`
-- `id` (string, unique, e.g. `design-1`)
+- `name` (string, unique, e.g. `design-1`)
 - `destination` (string, one line: what is true once done)
 - `priorities` (list of string, ordered, e.g. `['correctness', 'memory', 'performance']`)
 - `architecture` (string)
@@ -78,7 +78,7 @@ Every node carries exactly **one** label from the table below (`Task.type` is a 
 - `created_at` (string)
 
 ### `FeatureSpec`
-- `id` (string, unique, e.g. `spec-1`)
+- `name` (string, unique, e.g. `spec-1`)
 - `title` (string)
 - `in_scope` (list of string)
 - `out_of_scope` (list of string)
@@ -89,13 +89,13 @@ Every node carries exactly **one** label from the table below (`Task.type` is a 
 - `created_at` (string)
 
 ### `Acceptance`
-- `id` (string, unique, `a-1`, `a-2`, …)
+- `name` (string, unique, `a-1`, `a-2`, …)
 - `text` (string, non-blank)
 - `verification_method` (string, non-blank concrete command or check)
 
 ### `Decision`
 One node per decision so concurrent or sequential work never collides on a single document.
-- `id` (string, unique, `d-1`, `d-2`, …)
+- `name` (string, unique, `d-1`, `d-2`, …)
 - `title` (string, concise)
 - `choice` (string, non-blank)
 - `rationale` (string, why)
@@ -106,7 +106,7 @@ One node per decision so concurrent or sequential work never collides on a singl
 - `at` (string, UTC ISO-8601)
 
 ### `Task`
-- `slug` (string, unique, kebab-case; `tree`, `vault`, `scripts`, `inbox` reserved)
+- `name` (string, unique, kebab-case task slug; `tree`, `vault`, `scripts`, `inbox` reserved)
 - `title` (string)
 - `type` (string: `research | code | test | harness | decision | verify | chore`)
 - `status` (string: `pending | in_progress | completed | cancelled | failed`)
@@ -141,7 +141,7 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `at` (string)
 
 ### `Field`
-- `id` (string, unique, `<task-slug>.<in|out>.<key>`)
+- `name` (string, unique, `<task-slug>.<in|out>.<key>` — Markdown vault filename key)
 - `key` (string, unique per `Task` and direction)
 - `shape` (string, e.g. `<list of changed file paths>`, `<json string: ...>`)
 - `value` (scalar or homogeneous list of scalars, optional; set on `OUTPUT` when `Task` completes)

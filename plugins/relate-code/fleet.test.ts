@@ -48,7 +48,7 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
     )
     runRelate(
       existingVault,
-      `CREATE (:Feature {slug: 'already-done', branch: 'oskar/already-done', base_branch: 'main', track: 'fast', stage: 'pr', status: 'done', external_id: 'linear:ENG-99', created_at: '2026-12-06T10:00:00Z'});`,
+      `CREATE (:Feature {name: 'already-done', branch: 'oskar/already-done', base_branch: 'main', track: 'fast', stage: 'pr', status: 'done', external_id: 'linear:ENG-99', created_at: '2026-12-06T10:00:00Z'});`,
     )
 
     const batchJson = join(base, "batch.json")
@@ -161,12 +161,10 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
     )
     runRelate(
       f1Vault,
-      `.begin
-       CREATE (f:Feature {slug: 'api-rate-limit', branch: 'oskar/api-rate-limit', base_branch: 'main', track: 'standard', stage: 'design', status: 'waiting_human', external_id: 'linear:ENG-200', created_at: '2026-12-06T10:00:00Z'})
+      `CREATE (f:Feature {name: 'api-rate-limit', branch: 'oskar/api-rate-limit', base_branch: 'main', track: 'standard', stage: 'design', status: 'waiting_human', external_id: 'linear:ENG-200', created_at: '2026-12-06T10:00:00Z'})
        CREATE (q:Question {name: 'q-1', text: 'Sliding window or token bucket?', options: ['token bucket', 'sliding window'], stage: 'design', status: 'open', at: '2026-12-06T10:01:00Z'})
        CREATE (f)-[:HAS_QUESTION]->(q)
-       CREATE (:Message {name: 'm-orchestrator-1', category: 'cache', scope: 'global', resolved: false, text: 'pnpm store cached locally', author_task: 'orchestrator', at: '2026-12-06T10:01:00Z'});
-       .commit`,
+       CREATE (:Message {name: 'm-orchestrator-1', category: 'cache', scope: 'global', resolved: false, text: 'pnpm store cached locally', author_task: 'orchestrator', at: '2026-12-06T10:01:00Z'});`,
     )
     const valBefore = runRelate(f1Vault, readFileSync(join(cypherDir, "validate.cypher"), "utf8"), ["--read-only=live"])
     assert.deepEqual(valBefore, [])

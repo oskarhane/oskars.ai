@@ -81,7 +81,7 @@ def read_existing_features(gc):
             continue
         rc, _, _, rows = run_relate(
             vault,
-            "MATCH (f:Feature) RETURN f.slug AS slug, f.external_id AS external_id, f.status AS status, f.branch AS branch, f.pr_url AS pr_url;",
+            "MATCH (f:Feature) RETURN f.name AS slug, f.external_id AS external_id, f.status AS status, f.branch AS branch, f.pr_url AS pr_url;",
             read_only=True,
         )
         if rc == 0 and rows:

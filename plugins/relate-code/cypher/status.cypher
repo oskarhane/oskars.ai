@@ -22,7 +22,7 @@ WITH n, wave,
        }
      } AS runs
 RETURN wave,
-       n.slug AS slug,
+       n.name AS slug,
        n.title AS title,
        n.type AS type,
        state,

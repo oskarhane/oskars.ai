@@ -1,5 +1,5 @@
 WITH $verdict AS v, $result AS res, coalesce($result.outputs, {}) AS outputs
-MATCH (n:Task {slug: v.slug})
+MATCH (n:Task {name: v.slug})
 WHERE n.status = 'in_progress'
   AND v.verdict IN ['pass', 'fail']
   AND v.review_tier_used IN ['auto', 'targeted', 'deep']
@@ -35,7 +35,7 @@ WITH n, v, res, outputs, attempt, missing, invalid, ok,
          }]
        | CASE WHEN any(y IN acc WHERE y.name = x.name) THEN acc ELSE acc + [x] END)[0..10] ELSE [] END AS symbols
 CREATE (n)-[:HAS_RUN]->(run:TaskRun {
-  name: n.slug + '.run.' + toString(attempt),
+  name: n.name + '.run.' + toString(attempt),
   attempt: attempt,
   verdict: CASE WHEN ok THEN 'pass' ELSE 'fail' END,
   review_tier_used: v.review_tier_used,
@@ -75,10 +75,10 @@ FOREACH (x IN symbols |
     symbol: x.symbol,
     file: x.file,
     purpose: x.purpose,
-    by_task: n.slug,
+    by_task: n.name,
     at: run.at
   }))
-RETURN n.slug AS slug,
+RETURN n.name AS slug,
        attempt,
        run.verdict AS verdict,
        ok AS completed,

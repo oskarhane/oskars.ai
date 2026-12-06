@@ -49,7 +49,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
 5. **Triage proportionality track (`fast | standard`)** per `${CLAUDE_PLUGIN_ROOT}/reference/adaptive-review.md`:
    - `fast`: small/focused change (1–3 files) or sharp, complete spec → skip research fan-out, skip unnecessary user prompts, write compact `Design` + `FeatureSpec` together, minimal tasks (1 task if one context cleanly owns it).
    - `standard`: multi-file feature, codebase integration, performance/memory critical, or underspecified input.
-6. **Persist `Feature` + `Input` nodes** atomically in one Cypher statement (`base_branch: BASE`, optional `external_id: EXTERNAL_ID`, `track: 'fast'|'standard'`, `stage: 'design'`, `status: 'active'`).
+6. **Persist `Feature` + `Input` nodes** atomically in one Cypher statement (every label uses unique `name` as its primary key so Markdown vault filenames stay short and never use prose/body properties: `Feature {name: <slug>, base_branch: BASE, external_id?, track, stage: 'design', status: 'active', created_at}` and `Input {name: 'i-1', ...}`).
 
 ## Stage 1: Design (Front-Loaded Alignment)
 
@@ -66,8 +66,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - Otherwise (interactive): ask in concise batched rounds (≤5 questions per round) and fold answers in immediately.
 4. **Persist `Design` + `Decision` nodes atomically.**
    In **one** Cypher statement (or heredoc with `.begin` / `.commit` on their own lines):
-   - Create `(:Design)` linked `(:Feature)-[:HAS_DESIGN]->(:Design)`.
-   - Create **one `(:Decision)` node per settled decision** (`id: 'd-1'`, `d-2`, …, `stage: 'design'`, `status: 'active'`, `decided_by: 'user'|'agent'`, with `choice`, `rationale`, `alternatives_ruled_out`) linked `(:Decision)-[:GOVERNS]->(:Design)`.
+   - Create `(:Design {name: 'design-1', ...})` linked `(:Feature)-[:HAS_DESIGN]->(:Design)`.
+   - Create **one `(:Decision)` node per settled decision** (`name: 'd-1'`, `'d-2'`, …, `stage: 'design'`, `status: 'active'`, `decided_by: 'user'|'agent'`, with `title`, `choice`, `rationale`, `alternatives_ruled_out`) linked `(:Decision)-[:GOVERNS]->(:Design)`.
    - Set `f.stage = 'spec'`.
    *(On `fast`, Stage 1 and Stage 2 may commit `Design` + `FeatureSpec` + `Acceptance` + `f.stage = 'extract'` together in one statement.)*
 5. **Auto-advance immediately to Stage 2.**
@@ -79,9 +79,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - Exact test runner, linter, typechecker, and benchmark infrastructure in `FT`.
 2. **Author & persist `FeatureSpec` + `Acceptance` nodes atomically.**
    In **one** Cypher statement:
-   - Create `(:FeatureSpec)` linked `(:Feature)-[:HAS_SPEC]->(:FeatureSpec)` and `(:FeatureSpec)-[:DERIVES_FROM]->(:Design)`.
+   - Create `(:FeatureSpec {name: 'spec-1', ...})` linked `(:Feature)-[:HAS_SPEC]->(:FeatureSpec)` and `(:FeatureSpec)-[:DERIVES_FROM]->(:Design)`.
    - Populate `in_scope`, `out_of_scope`, `integration_plan`, `technologies`, `test_strategy`, `benchmark_strategy` (aligned with `Design.priorities`).
-   - Create `(:Acceptance {id: 'a-1', text, verification_method})` nodes linked `(:FeatureSpec)-[:HAS_ACCEPTANCE]->(:Acceptance)`.
+   - Create `(:Acceptance {name: 'a-1', text, verification_method})` nodes linked `(:FeatureSpec)-[:HAS_ACCEPTANCE]->(:Acceptance)`.
    - Log any newly settled architectural/integration decisions as `(:Decision)` nodes (`stage: 'spec'`) governing `FeatureSpec`.
    - Set `f.stage = 'extract'`.
    Prompt the user *only* if deep code inspection uncovers a genuine contradiction, breaking change, or hidden scope choice.
@@ -92,7 +92,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
 1. **Decompose `Design` + `FeatureSpec` + `Decision`s into `Task` nodes.**
    - Narrowly scoped, crisp tasks — **never split for ceremony** (on `fast`, a single `code` task is often ideal).
    - Apply the **cut test**: `B -[:DEPENDS_ON]-> A` exists *only* when B reads an `OUTPUT` `Field` of A via `INPUT -> Field -[:FROM]-> Field`. Independent tasks have no edge and run concurrently.
-   - Every `Task` carries only the `:Task` label (no secondary type labels) and sets:
+   - Every `Task` carries only the `:Task` label (no secondary type labels) with unique `name: '<task-slug>'` and sets:
      - `type`: `research | code | test | harness | decision | verify | chore`
      - concrete, narrow `acceptance` bullets and explicit `test_plan` (how to prove what matters for this task)
      - `model_hint`: `cheap | medium | large` (advisory only — no mapping table)
@@ -100,7 +100,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
      - `failure_policy`: `retry | fallback | skip | escalate | stop`
      - `origin: 'planned'`
      - `paths`: list of expected repo path prefixes this task touches (e.g. `['src/csv.ts', 'src/csv.test.ts']`, or `[]` for read-only tasks) — drives both path-scoped blackboard briefs and `auto`-tier scope checks.
-   - Every `Field` gets unique `id: '<task-slug>.<in|out>.<key>'` and `key: '<key>'`.
+   - Every `Field` gets unique `name: '<task-slug>.<in|out>.<key>'` and `key: '<key>'`.
 2. **Test- & benchmark-first harnessing.**
    - Whenever `Design.priorities` emphasizes performance, memory footprint, latency, or tricky correctness invariants, chart an upfront `harness` task (`type: 'harness'`) to build an isolated benchmark or test harness that implementation tasks measure against and Stage 5 executes.
 3. **Chart unresolved unknowns as `research` tasks.**

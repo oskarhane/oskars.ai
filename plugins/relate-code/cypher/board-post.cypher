@@ -23,7 +23,7 @@ CREATE (msg:Message {
   at: now
 })
 WITH msg, author
-OPTIONAL MATCH (t:Task {slug: author})
+OPTIONAL MATCH (t:Task {name: author})
 FOREACH (_ IN CASE WHEN t IS NOT NULL THEN [1] ELSE [] END |
   CREATE (t)-[:POSTED]->(msg))
 RETURN msg.name AS id, msg.category AS category, msg.scope AS scope, msg.resolved AS resolved, msg.text AS text, msg.author_task AS author_task, msg.at AS at;

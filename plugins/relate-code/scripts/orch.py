@@ -131,7 +131,7 @@ def cmd_auto_gate(args):
             changed_files = [line for line in out.splitlines() if line]
             _, _, _, path_rows = run_relate(
                 vault,
-                "MATCH (n:Task {slug: $slug}) RETURN coalesce(n.paths, []) AS paths;",
+                "MATCH (n:Task {name: $slug}) RETURN coalesce(n.paths, []) AS paths;",
                 read_only=True,
                 params={"slug": slug},
             )
