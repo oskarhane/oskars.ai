@@ -27,7 +27,7 @@ Every file read, git diff, test, and benchmark runs inside `<FT>` (`git -C <FT> 
 ## STEP 1: RUN FULL VERIFICATION & BENCHMARKS
 
 1. Check `<SCRIPTS>` via `<plugin>/cypher/script-list.cypher` (`--read-only=live --mode jsonl`) for any reusable test/benchmark scripts created during the run.
-2. Run the repo's full verification in `<FT>`:
+2. Run the repo's full verification in `<FT>` (run commands in the foreground with a generous timeout rather than background shells so the orchestrator isn't woken with interim messages; never pipe test suites through `| tail` or `| head` — it hides exit codes and discards earlier target summaries):
    - Full test suite
    - Typecheck and lint (where defined)
 3. Run every feature-specific **test harness and benchmark** defined in `FeatureSpec.test_strategy`, `FeatureSpec.benchmark_strategy`, or `harness` tasks.
