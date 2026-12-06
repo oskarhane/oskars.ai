@@ -1,0 +1,25 @@
+{
+  "name": "relate-code",
+  "version": "0.1.0",
+  "description": "Autonomous graph-native coding workflow backed by a local Relate Markdown vault: front-loaded design, FeatureSpec, test-first task extraction, parallel git worktrees, adaptive review, live agent message board, Code Mode shared scripts, full telemetry, end-to-end audit, and green draft PR.",
+  "author": {
+    "name": "Oskar Hane",
+    "email": "oskar.hane@gmail.com",
+    "url": "https://github.com/oskarhane"
+  },
+  "homepage": "https://github.com/oskarhane/oskars.ai/tree/main/plugins/relate-code",
+  "repository": "https://github.com/oskarhane/oskars.ai",
+  "license": "MIT",
+  "keywords": [
+    "ai",
+    "agent",
+    "relate",
+    "graph",
+    "markdown-vault",
+    "orchestrator",
+    "autonomous",
+    "parallel",
+    "worktree",
+    "claude"
+  ]
+}

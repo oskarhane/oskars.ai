@@ -1,0 +1,612 @@
+import assert from "node:assert"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import test from "node:test"
+import { fileURLToPath } from "node:url"
+
+const root = dirname(fileURLToPath(import.meta.url))
+const cypherDir = join(root, "cypher")
+const exampleCypher = join(root, "templates", "example.cypher")
+const BODY_PROPS = readFileSync(join(cypherDir, "body-properties.txt"), "utf8").trim()
+
+const hasRelate = (() => {
+  const res = spawnSync("relate", ["--version"], { encoding: "utf8" })
+  return res.status === 0
+})()
+
+interface QueryResult {
+  status: number
+  stdout: string
+  stderr: string
+  rows: Record<string, unknown>[]
+}
+
+const runRelate = (
+  vault: string,
+  opts: {
+    args?: string[]
+    params?: Record<string, unknown>
+    fetchParams?: Record<string, string>
+    stdin?: string
+  } = {},
+): QueryResult => {
+  const cliArgs = ["query", "--database", vault, "--mode", "jsonl", ...(opts.args ?? [])]
+  for (const [k, v] of Object.entries(opts.params ?? {})) {
+    cliArgs.push("--param", `${k}=${JSON.stringify(v)}`)
+  }
+  for (const [k, filePath] of Object.entries(opts.fetchParams ?? {})) {
+    cliArgs.push("--fetch-params", `${k}=${filePath}`)
+  }
+  const res = spawnSync("relate", cliArgs, {
+    input: opts.stdin,
+    encoding: "utf8",
+  })
+  if (res.error) throw res.error
+  if (res.signal) throw new Error(`relate killed by signal ${res.signal}`)
+  const stdout = (res.stdout ?? "").trim()
+  const rows =
+    res.status === 0 && stdout
+      ? stdout
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+      : []
+  return { status: res.status ?? 1, stdout, stderr: res.stderr ?? "", rows }
+}
+
+const script = (name: string): string => readFileSync(join(cypherDir, name), "utf8")
+
+const withSeededVault = (fn: (ctx: { vault: string; inbox: string }) => void): void => {
+  const base = mkdtempSync(join(tmpdir(), "relate-code-test-"))
+  const vault = join(base, "vault")
+  const inbox = join(base, "inbox")
+  mkdirSync(vault, { recursive: true })
+  mkdirSync(inbox, { recursive: true })
+  try {
+    const init = runRelate(vault, {
+      args: ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS],
+      stdin: script("schema.cypher"),
+    })
+    assert.equal(init.status, 0, `schema init failed: ${init.stderr}`)
+    const seed = runRelate(vault, { stdin: readFileSync(exampleCypher, "utf8") })
+    assert.equal(seed.status, 0, `seed failed: ${seed.stderr}`)
+    fn({ vault, inbox })
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+}
+
+const baseVerdict = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  slug: "csv-bench-harness",
+  verdict: "pass",
+  review_tier_used: "auto",
+  failed_criteria: [],
+  model_used: "air/gemini-4-neon",
+  harness_used: "opencode",
+  started_at: "2026-12-06T10:10:00Z",
+  completed_at: "2026-12-06T10:11:00Z",
+  duration_ms: 60000,
+  tokens_in: 4200,
+  tokens_out: 1100,
+  ...overrides,
+})
+
+test("markdown vault initializes cleanly and validates the worked example", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault }) => {
+    assert.ok(existsSync(join(vault, "index.md")), "markdown snapshot created")
+
+    const val = runRelate(vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
+    assert.equal(val.status, 0, val.stderr)
+    assert.deepEqual(val.rows, [])
+
+    const feat = runRelate(vault, { args: ["--read-only=live"], stdin: script("feature.cypher") })
+    assert.equal(feat.status, 0, feat.stderr)
+    assert.equal(feat.rows.length, 1)
+    assert.equal(feat.rows[0].slug, "fast-csv-parser")
+    assert.equal(feat.rows[0].base_branch, "main")
+    assert.deepEqual((feat.rows[0].design as Record<string, unknown>).priorities, [
+      "memory",
+      "performance",
+      "correctness",
+    ])
+  })
+})
+
+test("dispatch, check-result, record, brief, and injective Symbol.id work end-to-end", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault, inbox }) => {
+    const d1 = runRelate(vault, { stdin: script("dispatch.cypher") })
+    assert.equal(d1.status, 0, d1.stderr)
+    assert.deepEqual(d1.rows, [
+      {
+        slug: "csv-bench-harness",
+        type: "harness",
+        model_hint: "cheap",
+        review_tier: "auto",
+        failure_policy: "retry",
+      },
+    ])
+
+    const resultPath = join(inbox, "csv-bench-harness.json")
+    writeFileSync(
+      resultPath,
+      JSON.stringify({
+        checks_run: ["node bench/csv-bench.mjs --rows 10000"],
+        outputs: {
+          bench_path: "bench/csv-bench.mjs",
+          baseline_json: '{"rows_per_sec":120000,"peak_rss_mb":95}',
+        },
+        symbols: [
+          { name: "gen", file: "a/b_c.ts", purpose: "path one" },
+          { name: "gen", file: "a_b/c.ts", purpose: "path two (must not collide with a/b_c.ts)" },
+        ],
+      }),
+    )
+
+    const chk = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { slug: "csv-bench-harness" },
+      fetchParams: { result: resultPath },
+      stdin: script("check-result.cypher"),
+    })
+    assert.equal(chk.status, 0, chk.stderr)
+    assert.deepEqual(chk.rows[0].missing_outputs, [])
+    assert.deepEqual(chk.rows[0].invalid_outputs, [])
+    assert.deepEqual(chk.rows[0].unknown_outputs, [])
+
+    const rec = runRelate(vault, {
+      params: { verdict: baseVerdict() },
+      fetchParams: { result: resultPath },
+      stdin: script("record.cypher"),
+    })
+    assert.equal(rec.status, 0, rec.stderr)
+    assert.equal(rec.rows[0].completed, true)
+    assert.equal(rec.rows[0].symbols_added, 2)
+
+    const d2 = runRelate(vault, { stdin: script("dispatch.cypher") })
+    assert.equal(d2.status, 0, d2.stderr)
+    assert.equal(d2.rows[0].slug, "streaming-csv-scanner")
+
+    const brief = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { slug: "streaming-csv-scanner" },
+      stdin: script("brief.cypher"),
+    })
+    assert.equal(brief.status, 0, brief.stderr)
+    const inputs = brief.rows[0].inputs as Record<string, unknown>[]
+    assert.equal(inputs[0].from, "csv-bench-harness.out.bench_path")
+    assert.equal(inputs[0].value, "bench/csv-bench.mjs")
+    assert.equal((brief.rows[0].symbols as unknown[]).length, 2)
+  })
+})
+
+test("record enforces scalar output types, canonical verdict fields, and atomic fail transitions", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault, inbox }) => {
+    runRelate(vault, { stdin: script("dispatch.cypher") })
+
+    const badTier = runRelate(vault, {
+      params: { verdict: baseVerdict({ review_tier_used: "bogus" }), result: {} },
+      stdin: script("record.cypher"),
+    })
+    assert.equal(badTier.status, 0, badTier.stderr)
+    assert.equal(badTier.rows.length, 0, "invalid review_tier_used rejected")
+
+    const nestedPath = join(inbox, "nested.json")
+    writeFileSync(
+      nestedPath,
+      JSON.stringify({
+        outputs: { bench_path: "bench/csv.mjs", baseline_json: { nested: true } },
+      }),
+    )
+    const badOut = runRelate(vault, {
+      params: { verdict: baseVerdict({ next_status: "pending" }) },
+      fetchParams: { result: nestedPath },
+      stdin: script("record.cypher"),
+    })
+    assert.equal(badOut.status, 0, badOut.stderr)
+    assert.equal(badOut.rows[0].completed, false)
+    assert.deepEqual(badOut.rows[0].invalid_outputs, ["baseline_json"])
+    assert.equal(badOut.rows[0].status, "pending", "atomically transitioned to pending on fail")
+
+    runRelate(vault, { stdin: script("dispatch.cypher") })
+    const failSkip = runRelate(vault, {
+      params: {
+        verdict: baseVerdict({
+          verdict: "fail",
+          failed_criteria: ["skipped"],
+          next_status: "cancelled",
+          cancel_reason: "superseded",
+        }),
+        result: {},
+      },
+      stdin: script("record.cypher"),
+    })
+    assert.equal(failSkip.status, 0, failSkip.stderr)
+    assert.equal(failSkip.rows[0].status, "cancelled")
+
+    const uncancel = runRelate(vault, {
+      params: { update: { slugs: ["csv-bench-harness"], status: "pending" } },
+      stdin: script("set-status.cypher"),
+    })
+    assert.equal(uncancel.status, 0, uncancel.stderr)
+    assert.equal(uncancel.rows[0].status, "pending")
+    assert.equal(uncancel.rows[0].cancel_reason, null, "cancel_reason cleared when un-cancelled")
+
+    const rejectInProgress = runRelate(vault, {
+      params: { update: { slugs: ["csv-bench-harness"], status: "in_progress" } },
+      stdin: script("set-status.cypher"),
+    })
+    assert.equal(rejectInProgress.rows.length, 0, "set-status rejects in_progress")
+  })
+})
+
+test("message board deduplicates, assigns sequence IDs, enforces 5-post cap; scripts preserve creator", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault }) => {
+    for (let i = 1; i <= 6; i++) {
+      const p = runRelate(vault, {
+        params: { msg: { category: "gotcha", text: `finding ${i}`, author_task: "csv-bench-harness" } },
+        stdin: script("board-post.cypher"),
+      })
+      assert.equal(p.status, 0, p.stderr)
+      if (i <= 5) {
+        assert.equal(p.rows.length, 1)
+        assert.equal(p.rows[0].id, `m-csv-bench-harness-${i}`)
+      } else {
+        assert.equal(p.rows.length, 0, "6th message capped at 5 per task")
+      }
+    }
+
+    const dupe = runRelate(vault, {
+      params: { msg: { category: "gotcha", text: "finding 1", author_task: "orchestrator" } },
+      stdin: script("board-post.cypher"),
+    })
+    assert.equal(dupe.rows.length, 0, "duplicate category+text skipped")
+
+    const board = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { filter: {} },
+      stdin: script("board-read.cypher"),
+    })
+    assert.equal(board.rows.length, 5)
+
+    const s1 = runRelate(vault, {
+      params: {
+        script: {
+          name: "run-bench.sh",
+          path: "scripts/run-bench.sh",
+          purpose: "Run isolated CSV bench",
+          usage: "./scripts/run-bench.sh",
+          created_by_task: "csv-bench-harness",
+        },
+      },
+      stdin: script("script-register.cypher"),
+    })
+    assert.equal(s1.status, 0, s1.stderr)
+
+    const s2 = runRelate(vault, {
+      params: {
+        script: {
+          name: "run-bench.sh",
+          path: "scripts/run-bench.sh",
+          purpose: "Updated bench runner",
+          usage: "./scripts/run-bench.sh --fast",
+          created_by_task: "streaming-csv-scanner",
+        },
+      },
+      stdin: script("script-register.cypher"),
+    })
+    assert.equal(s2.status, 0, s2.stderr)
+    assert.equal(s2.rows[0].created_by_task, "csv-bench-harness", "creator preserved on update")
+
+    const edges = runRelate(vault, {
+      args: ["--read-only=live"],
+      stdin: "MATCH (t:Task)-[:CREATED_SCRIPT]->(sc:Script {name: 'run-bench.sh'}) RETURN t.slug AS slug;",
+    })
+    assert.deepEqual(edges.rows, [{ slug: "csv-bench-harness" }], "single CREATED_SCRIPT edge")
+
+    const listed = runRelate(vault, { args: ["--read-only=live"], stdin: script("script-list.cypher") })
+    assert.equal(listed.rows.length, 1)
+  })
+})
+
+test("dynamic decisions appear in briefs, attention ignores cancelled passthrough, audit & feature scripts work", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault, inbox }) => {
+    const mutate = runRelate(vault, {
+      stdin: `.begin
+        MATCH (old:Decision {id: 'd-1'}), (t1:Task {slug: 'csv-bench-harness'}), (t2:Task {slug: 'streaming-csv-scanner'}), (a1:Acceptance {id: 'a-1'})
+        SET old.status = 'superseded'
+        CREATE (d2:Decision {
+          id: 'd-2', title: 'Fast newline scan', choice: 'Use Buffer.indexOf for unquoted cells',
+          rationale: 'Profiling showed byte loop spent 60% time in unquoted cells.',
+          alternatives_ruled_out: ['byte loop only'], stage: 'execute', status: 'active',
+          decided_by: 'agent', at: '2026-12-06T10:15:00Z'
+        })
+        CREATE (d2)-[:SUPERSEDES]->(old)
+        CREATE (t3:Task {
+          slug: 'csv-downstream', title: 'Downstream verification task', type: 'test',
+          status: 'pending', acceptance: ['npm test passes'], test_plan: 'run test',
+          model_hint: 'cheap', review_tier: 'auto', failure_policy: 'retry', origin: 'decision'
+        })
+        CREATE (t3)-[:DEPENDS_ON]->(t2)
+        CREATE (t3)-[:INPUT]->(:Field {id: 'csv-downstream.in.files', key: 'changed_files', shape: '<list>'})
+          -[:FROM]->(:Field {id: 'streaming-csv-scanner.out.tmp', key: 'tmp', shape: '<list>'})<-[:OUTPUT]-(t2)
+        CREATE (t3)-[:OUTPUT]->(:Field {id: 'csv-downstream.out.ok', key: 'ok', shape: '<bool>'})
+        CREATE (t3)-[:SATISFIES]->(a1)
+        CREATE (d2)-[:SPAWNS]->(t3);
+        .commit`,
+    })
+    assert.equal(mutate.status, 0, mutate.stderr)
+
+    const briefSpawned = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { slug: "csv-downstream" },
+      stdin: script("brief.cypher"),
+    })
+    assert.equal(briefSpawned.status, 0, briefSpawned.stderr)
+    const decIds = (briefSpawned.rows[0].decisions as Record<string, unknown>[]).map((d) => d.id)
+    assert.ok(decIds.includes("d-2"), "spawned task sees mid-run spawning/superseding decision d-2")
+
+    runRelate(vault, {
+      params: { update: { slugs: ["csv-bench-harness"], status: "failed" } },
+      stdin: script("set-status.cypher"),
+    })
+    runRelate(vault, {
+      params: { update: { slugs: ["streaming-csv-scanner"], status: "cancelled", reason: "replaced" } },
+      stdin: script("set-status.cypher"),
+    })
+    const attn = runRelate(vault, { args: ["--read-only=live"], stdin: script("attention.cypher") })
+    assert.equal(attn.status, 0, attn.stderr)
+    assert.deepEqual(
+      attn.rows.map((r) => [r.slug, r.reason]),
+      [["csv-bench-harness", "failed"]],
+      "csv-downstream behind cancelled task is NOT falsely blocked-by-failed",
+    )
+
+    const recAudit = runRelate(vault, {
+      params: {
+        audit: {
+          verdict: "pass",
+          tests_passed: true,
+          benchmarks_summary: "1M rows in 0.8s, 21MB peak RSS",
+          blocking_findings: [],
+          report: "All checks green.",
+          model_used: "air/gemini-4-neon",
+          harness_used: "opencode",
+          duration_ms: 15000,
+          tokens_in: 6100,
+          tokens_out: 900,
+          next_stage: "pr",
+        },
+      },
+      stdin: script("record-audit.cypher"),
+    })
+    assert.equal(recAudit.status, 0, recAudit.stderr)
+    assert.equal(recAudit.rows[0].id, "audit-1")
+    assert.equal(recAudit.rows[0].stage, "pr")
+
+    const patchFeat = runRelate(vault, {
+      params: { patch: { pr_url: "https://github.com/o/r/pull/7", pr_number: 7, ci_status: "green", status: "done" } },
+      stdin: script("set-feature.cypher"),
+    })
+    assert.equal(patchFeat.status, 0, patchFeat.stderr)
+    assert.equal(patchFeat.rows[0].status, "done")
+    assert.equal(patchFeat.rows[0].pr_number, 7)
+
+    const feat = runRelate(vault, { args: ["--read-only=live"], stdin: script("feature.cypher") })
+    const audits = feat.rows[0].audits as Record<string, unknown>[]
+    assert.equal(audits[0].harness_used, "opencode")
+    assert.equal(audits[0].tokens_in, 6100)
+
+    const tel = runRelate(vault, { args: ["--read-only=live"], stdin: script("telemetry.cypher") })
+    assert.equal(tel.rows.length, 1)
+    assert.equal(tel.rows[0].kind, "audit")
+    assert.equal(tel.rows[0].tokens_in, 6100)
+
+    const stat = runRelate(vault, { args: ["--read-only=live"], stdin: script("status.cypher") })
+    assert.equal(stat.rows.length, 3)
+
+    const val = runRelate(vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
+    assert.deepEqual(val.rows, [], `expected valid graph, got: ${JSON.stringify(val.rows)}`)
+    void inbox
+  })
+})
+
+test("validate catches cut-test violations, reserved slug, missing output, extra labels, and invalid stage", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault }) => {
+    const mutate = runRelate(vault, {
+      stdin: `.begin
+        MATCH (f:Feature), (t1:Task {slug: 'csv-bench-harness'})
+        SET f.stage = 'done'
+        CREATE (bad:Task:Code {
+          slug: 'vault', title: 'Bad task', type: 'code', status: 'pending',
+          acceptance: ['passes'], test_plan: 'run test', model_hint: 'cheap',
+          review_tier: 'auto', failure_policy: 'retry', origin: 'planned'
+        })
+        CREATE (bad)-[:DEPENDS_ON]->(t1);
+        .commit`,
+    })
+    assert.equal(mutate.status, 0, mutate.stderr)
+
+    const val = runRelate(vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
+    assert.equal(val.status, 0, val.stderr)
+    const checks = new Set(val.rows.map((r) => r.check))
+    assert.ok(checks.has("bad-stage"), `expected bad-stage in ${JSON.stringify([...checks])}`)
+    assert.ok(checks.has("unknown-node"), `expected unknown-node for secondary label in ${JSON.stringify([...checks])}`)
+    assert.ok(checks.has("bad-slug"), `expected bad-slug in ${JSON.stringify([...checks])}`)
+    assert.ok(checks.has("no-output"), `expected no-output in ${JSON.stringify([...checks])}`)
+    assert.ok(checks.has("dependency-without-from"), `expected cut-test violation in ${JSON.stringify([...checks])}`)
+  })
+})
+
+test("graph-scoped blackboard filters L0 by path/upstream/global, exposes L1 count, and hides resolved entries", { skip: !hasRelate }, () => {
+  withSeededVault(({ vault }) => {
+    const post = (msg: Record<string, unknown>) => {
+      const r = runRelate(vault, { params: { msg }, stdin: script("board-post.cypher") })
+      assert.equal(r.status, 0, r.stderr)
+      return r.rows[0]
+    }
+    const mGlobal = post({ category: "cache", scope: "global", text: "global env cache", author_task: "orchestrator" })
+    const mSrc = post({ category: "gotcha", scope: "src/csv", text: "CRLF edge case", author_task: "orchestrator" })
+    post({ category: "gotcha", scope: "docs/unrelated", text: "unrelated doc note", author_task: "orchestrator" })
+
+    const benchBrief = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { slug: "csv-bench-harness" },
+      stdin: script("brief.cypher"),
+    })
+    assert.equal(benchBrief.status, 0, benchBrief.stderr)
+    const benchMsgs = benchBrief.rows[0].messages as Record<string, unknown>[]
+    assert.deepEqual(benchMsgs.map((m) => m.id), [mGlobal.id])
+    assert.equal(benchBrief.rows[0].other_messages_count, 2, "L1 handle counts out-of-scope unresolved messages")
+
+    const implBrief = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { slug: "streaming-csv-scanner" },
+      stdin: script("brief.cypher"),
+    })
+    assert.equal(implBrief.status, 0, implBrief.stderr)
+    const implMsgs = implBrief.rows[0].messages as Record<string, unknown>[]
+    assert.deepEqual(implMsgs.map((m) => m.id), [mSrc.id, mGlobal.id], "path-scoped message ranks before global")
+    assert.equal(implBrief.rows[0].other_messages_count, 1)
+
+    const resolved = runRelate(vault, {
+      params: { resolve: { id: mSrc.id, by: "streaming-csv-scanner" } },
+      stdin: script("board-resolve.cypher"),
+    })
+    assert.equal(resolved.status, 0, resolved.stderr)
+    assert.equal(resolved.rows[0].resolved, true)
+
+    const afterResolve = runRelate(vault, {
+      args: ["--read-only=live"],
+      params: { slug: "streaming-csv-scanner" },
+      stdin: script("brief.cypher"),
+    })
+    const afterMsgs = afterResolve.rows[0].messages as Record<string, unknown>[]
+    assert.deepEqual(afterMsgs.map((m) => m.id), [mGlobal.id], "resolved gotcha disappears from L0 brief")
+  })
+})
+
+test("orch.mjs manages worktrees, auto-gate scope checks, and atomic land-and-record rollback", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.mjs")
+  const base = mkdtempSync(join(tmpdir(), "relate-code-orch-"))
+  const repo = join(base, "repo")
+  const wt = join(base, "wt", "fast-csv-parser")
+  const ft = join(wt, "tree")
+  const vault = join(wt, "vault")
+  const inbox = join(wt, "inbox")
+  mkdirSync(repo, { recursive: true })
+  mkdirSync(vault, { recursive: true })
+  mkdirSync(inbox, { recursive: true })
+
+  const git = (args: string[], cwd = repo) => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8" })
+    assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`)
+    return (r.stdout ?? "").trim()
+  }
+
+  try {
+    git(["init", "-b", "main"])
+    git(["config", "user.email", "test@example.com"])
+    git(["config", "user.name", "Test"])
+    writeFileSync(join(repo, "README.md"), "init\n")
+    git(["add", "README.md"])
+    git(["commit", "-m", "init"])
+    git(["worktree", "add", ft, "-b", "oskar/fast-csv-parser", "main"])
+
+    const init = runRelate(vault, {
+      args: ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS],
+      stdin: script("schema.cypher"),
+    })
+    assert.equal(init.status, 0, init.stderr)
+    const seed = runRelate(vault, { stdin: readFileSync(exampleCypher, "utf8") })
+    assert.equal(seed.status, 0, seed.stderr)
+    runRelate(vault, { stdin: script("dispatch.cypher") })
+
+    const wtRes = spawnSync(
+      "node",
+      [orchPath, "worktrees", wt, "oskar/fast-csv-parser", "csv-bench-harness"],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(wtRes.status, 0, wtRes.stderr)
+    const created = JSON.parse(wtRes.stdout) as { slug: string; worktree: string; reused: boolean }[]
+    assert.equal(created[0].slug, "csv-bench-harness")
+    assert.equal(created[0].reused, false)
+
+    const taskWt = created[0].worktree
+    mkdirSync(join(taskWt, "bench"), { recursive: true })
+    writeFileSync(join(taskWt, "bench", "csv-bench.mjs"), "console.log('{}')\n")
+    writeFileSync(join(taskWt, "stray.txt"), "oops\n")
+    git(["add", "."], taskWt)
+    git(["commit", "-m", "bench + stray"], taskWt)
+
+    const resultPath = join(inbox, "csv-bench-harness.json")
+    writeFileSync(
+      resultPath,
+      JSON.stringify({ outputs: { bench_path: "bench/csv-bench.mjs", baseline_json: "{}" } }),
+    )
+
+    const gateFail = spawnSync(
+      "node",
+      [orchPath, "auto-gate", vault, inbox, "oskar/fast-csv-parser", "csv-bench-harness", taskWt],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(gateFail.status, 0, gateFail.stderr)
+    const g1 = JSON.parse(gateFail.stdout) as { ok: boolean; reasons: string[] }
+    assert.equal(g1.ok, false)
+    assert.ok(g1.reasons.some((r) => r.includes("out-of-scope change: stray.txt")))
+
+    rmSync(join(taskWt, "stray.txt"))
+    git(["add", "-A"], taskWt)
+    git(["commit", "-m", "remove stray"], taskWt)
+
+    const gatePass = spawnSync(
+      "node",
+      [orchPath, "auto-gate", vault, inbox, "oskar/fast-csv-parser", "csv-bench-harness", taskWt],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(gatePass.status, 0, gatePass.stderr)
+    assert.equal(JSON.parse(gatePass.stdout).ok, true)
+
+    writeFileSync(resultPath, JSON.stringify({ outputs: { bench_path: "bench/csv-bench.mjs" } }))
+    const verdictPath = join(inbox, "csv-bench-harness.verdict.json")
+    writeFileSync(verdictPath, JSON.stringify(baseVerdict({ next_status: "pending" })))
+    const headBefore = git(["rev-parse", "HEAD"], ft)
+
+    const rollbackRes = spawnSync(
+      "node",
+      [orchPath, "land-and-record", vault, inbox, ft, wt, "oskar/fast-csv-parser", "csv-bench-harness", verdictPath, "--worktree", taskWt],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(rollbackRes.status, 0, rollbackRes.stderr)
+    const rb = JSON.parse(rollbackRes.stdout) as { completed: boolean; rolled_back: boolean; status: string }
+    assert.equal(rb.completed, false)
+    assert.equal(rb.rolled_back, true, "merge rolled back when record downgraded pass for missing output")
+    assert.equal(rb.status, "pending")
+    assert.equal(git(["rev-parse", "HEAD"], ft), headBefore, "FT HEAD restored atomically")
+    assert.ok(existsSync(taskWt), "task worktree kept for retry")
+
+    runRelate(vault, { stdin: script("dispatch.cypher") })
+    writeFileSync(
+      resultPath,
+      JSON.stringify({ outputs: { bench_path: "bench/csv-bench.mjs", baseline_json: "{}" } }),
+    )
+    writeFileSync(verdictPath, JSON.stringify(baseVerdict()))
+
+    const landRes = spawnSync(
+      "node",
+      [orchPath, "land-and-record", vault, inbox, ft, wt, "oskar/fast-csv-parser", "csv-bench-harness", verdictPath, "--worktree", taskWt],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(landRes.status, 0, landRes.stderr)
+    const landed = JSON.parse(landRes.stdout) as { completed: boolean; merged: boolean; rolled_back: boolean }
+    assert.equal(landed.completed, true)
+    assert.equal(landed.merged, true)
+    assert.equal(landed.rolled_back, false)
+    assert.ok(!existsSync(taskWt), "merged task worktree cleaned up")
+    assert.ok(!existsSync(resultPath), "inbox cleaned up after record")
+    assert.ok(existsSync(join(ft, "bench", "csv-bench.mjs")), "committed file landed in FT")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})

@@ -27,6 +27,11 @@
       "name": "gbuild",
       "source": "./plugins/gbuild",
       "description": "Graph-native task planning and execution: design a feature with the human, plan it as a dependency graph, then run it with real concurrent fan-out and per-node review."
+    },
+    {
+      "name": "relate-code",
+      "source": "./plugins/relate-code",
+      "description": "Autonomous graph-native coding workflow backed by a local Relate Markdown vault: front-loaded design, FeatureSpec, test-first tasks, parallel worktrees, adaptive review, live message board, Code Mode scripts, telemetry, audit, and green draft PR."
     }
   ]
 }
