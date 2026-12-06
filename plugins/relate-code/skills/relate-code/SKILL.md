@@ -49,7 +49,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
 5. **Triage proportionality track (`fast | standard`)** per `${CLAUDE_PLUGIN_ROOT}/reference/adaptive-review.md`:
    - `fast`: small/focused change (1–3 files) or sharp, complete spec → skip research fan-out, skip unnecessary user prompts, write compact `Design` + `FeatureSpec` together, minimal tasks (1 task if one context cleanly owns it).
    - `standard`: multi-file feature, codebase integration, performance/memory critical, or underspecified input.
-6. **Persist `Feature` + `Input` nodes** in one `.begin` … `.commit` Cypher transaction (`base_branch: BASE`, optional `external_id: EXTERNAL_ID`, `track: 'fast'|'standard'`, `stage: 'design'`, `status: 'active'`).
+6. **Persist `Feature` + `Input` nodes** atomically in one Cypher statement (`base_branch: BASE`, optional `external_id: EXTERNAL_ID`, `track: 'fast'|'standard'`, `stage: 'design'`, `status: 'active'`).
 
 ## Stage 1: Design (Front-Loaded Alignment)
 
@@ -62,14 +62,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - **Architecture / key trade-offs**: only genuinely open choices.
 3. **Prompt user ONLY if needed (front-loaded).**
    - If clear (especially on `fast` or a thorough spec), ask nothing and proceed.
-   - If `HEADLESS` is `true` and genuine ambiguities exist: persist one `(:Question {name: 'q-1', text, options, stage: 'design', status: 'open', at})` per question linked `(:Feature)-[:HAS_QUESTION]->(:Question)`, set `f.status = 'waiting_human'` (preserving `f.stage = 'design'`) in one transaction, reply `PARKED_QUESTIONS <slug> <count>`, and stop cleanly so the Fleet coordinator can batch questions without stalling other slots.
+   - If `HEADLESS` is `true` and genuine ambiguities exist: persist one `(:Question {name: 'q-1', text, options, stage: 'design', status: 'open', at})` per question linked `(:Feature)-[:HAS_QUESTION]->(:Question)`, set `f.status = 'waiting_human'` (preserving `f.stage = 'design'`) in one statement, reply `PARKED_QUESTIONS <slug> <count>`, and stop cleanly so the Fleet coordinator can batch questions without stalling other slots.
    - Otherwise (interactive): ask in concise batched rounds (≤5 questions per round) and fold answers in immediately.
 4. **Persist `Design` + `Decision` nodes atomically.**
-   In **one** `.begin` … `.commit` transaction:
+   In **one** Cypher statement (or heredoc with `.begin` / `.commit` on their own lines):
    - Create `(:Design)` linked `(:Feature)-[:HAS_DESIGN]->(:Design)`.
    - Create **one `(:Decision)` node per settled decision** (`id: 'd-1'`, `d-2`, …, `stage: 'design'`, `status: 'active'`, `decided_by: 'user'|'agent'`, with `choice`, `rationale`, `alternatives_ruled_out`) linked `(:Decision)-[:GOVERNS]->(:Design)`.
    - Set `f.stage = 'spec'`.
-   *(On `fast`, Stage 1 and Stage 2 may commit `Design` + `FeatureSpec` + `Acceptance` + `f.stage = 'extract'` together in one transaction.)*
+   *(On `fast`, Stage 1 and Stage 2 may commit `Design` + `FeatureSpec` + `Acceptance` + `f.stage = 'extract'` together in one statement.)*
 5. **Auto-advance immediately to Stage 2.**
 
 ## Stage 2: Plan (`FeatureSpec`)
@@ -78,7 +78,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
    - Exact files, types, interfaces, and existing helpers to integrate with (and reuse).
    - Exact test runner, linter, typechecker, and benchmark infrastructure in `FT`.
 2. **Author & persist `FeatureSpec` + `Acceptance` nodes atomically.**
-   In **one** `.begin` … `.commit` transaction:
+   In **one** Cypher statement:
    - Create `(:FeatureSpec)` linked `(:Feature)-[:HAS_SPEC]->(:FeatureSpec)` and `(:FeatureSpec)-[:DERIVES_FROM]->(:Design)`.
    - Populate `in_scope`, `out_of_scope`, `integration_plan`, `technologies`, `test_strategy`, `benchmark_strategy` (aligned with `Design.priorities`).
    - Create `(:Acceptance {id: 'a-1', text, verification_method})` nodes linked `(:FeatureSpec)-[:HAS_ACCEPTANCE]->(:Acceptance)`.
@@ -106,7 +106,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md`, `${CLAUDE_PLUGIN_ROOT}/refer
 3. **Chart unresolved unknowns as `research` tasks.**
    - Anything needing live code probing or baseline measurement becomes a Wave 0 `research` task whose output can dynamically spawn or refine implementation tasks in Stage 4.
 4. **Write tasks & validate atomically.**
-   - Persist `Task`, `Field`, `DEPENDS_ON`, `FROM`, `SATISFIES`, `GOVERNS` edges and `f.stage = 'execute'` in **one** `.begin` … `.commit` transaction.
+   - Persist `Task`, `Field`, `DEPENDS_ON`, `FROM`, `SATISFIES`, `GOVERNS` edges and `f.stage = 'execute'` in **one** Cypher statement.
    - Run `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher` (`--read-only=live`). Fix any violation rows until 0 rows return.
 5. **Auto-advance immediately to Stage 4.**
 
@@ -159,8 +159,8 @@ Loop until `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` returns no rows and ze
      This atomically captures `PRE_MERGE_HEAD`, merges sequentially into `FT` (aborting & failing on conflict), executes `record.cypher` with exit-5 retry, rolls back `FT` on record error or downgrade, cleans `INBOX` only on exit `0`, and removes merged/terminal task worktrees and branches.
    - On `stop` policy with `status: 'failed'`, claim nothing more and drain in-flight tasks.
 5. **DYNAMIC GRAPH MUTATION (atomic)**:
-   - After a `research` task completes: read its output values; if findings call for new tasks or a new decision, execute the entire mutation (create `Decision`, create `Task`/`Field`/`DEPENDS_ON`/`FROM`/`SATISFIES`/`SPAWNED_BY`/`GOVERNS` nodes/edges) in **one** `.begin` … `.commit` transaction, then run `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`.
-   - On `CONTRADICTS <id>` or mid-run discovery invalidating a planned task/decision: in **one** `.begin` … `.commit` transaction, supersede the old `Decision` (`status = 'superseded'`), create the new `Decision` (`stage: 'execute'`, `status: 'active'`, `SUPERSEDES` old, `GOVERNS` `FeatureSpec` and/or affected tasks), cancel obsolete pending/blocked tasks (`status = 'cancelled'`, `cancel_reason`, `CANCELS`), and spawn replacements (`origin: 'decision'`, `SPAWNS`, `SATISFIES`). Run `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`. Prompt the user *only* if this alters a user-locked destination or scope.
+   - After a `research` task completes: read its output values; if findings call for new tasks or a new decision, execute the entire mutation (create `Decision`, create `Task`/`Field`/`DEPENDS_ON`/`FROM`/`SATISFIES`/`SPAWNED_BY`/`GOVERNS` nodes/edges) in **one** Cypher statement, then run `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`.
+   - On `CONTRADICTS <id>` or mid-run discovery invalidating a planned task/decision: in **one** Cypher statement, supersede the old `Decision` (`status = 'superseded'`), create the new `Decision` (`stage: 'execute'`, `status: 'active'`, `SUPERSEDES` old, `GOVERNS` `FeatureSpec` and/or affected tasks), cancel obsolete pending/blocked tasks (`status = 'cancelled'`, `cancel_reason`, `CANCELS`), and spawn replacements (`origin: 'decision'`, `SPAWNS`, `SATISFIES`). Run `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`. Prompt the user *only* if this alters a user-locked destination or scope.
 7. Immediately run `${CLAUDE_PLUGIN_ROOT}/cypher/dispatch.cypher` again after every record or mutation.
 8. When frontier is empty and nothing is in flight:
    - Check `${CLAUDE_PLUGIN_ROOT}/cypher/attention.cypher` (`--read-only=live`). If any `failed` tasks remain, update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` with `status = 'escalated'` (preserving `stage = 'execute'`) and report clearly to the user.
@@ -181,7 +181,7 @@ Run up to 3 audit rounds (fresh `relate-code-auditor` runs the full suite, bench
 3. **If `AUDIT_VERDICT: pass`**: persist `Audit` + `stage = 'pr'` atomically via `${CLAUDE_PLUGIN_ROOT}/cypher/record-audit.cypher` (`next_stage: "pr"`), then **auto-advance immediately to Stage 6**.
 4. **If `AUDIT_VERDICT: fail`**:
    - If `round >= 3`: persist `Audit` + `status = 'escalated'` via `${CLAUDE_PLUGIN_ROOT}/cypher/record-audit.cypher` (`next_status: "escalated"`, keeping `stage = 'audit'`), relay the blocking findings verbatim to the user, and stop.
-   - Otherwise: persist `Audit` via `${CLAUDE_PLUGIN_ROOT}/cypher/record-audit.cypher`, then in **one** `.begin` … `.commit` transaction convert each `BLOCKER:` into narrowly scoped remediation `Task` node(s) (`origin: 'audit'`, `SPAWNED_BY` the `Audit` node) and set `f.stage = 'execute'`. Validate via `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`, execute Stage 4 for the delta, and loop back to step 1.
+   - Otherwise: persist `Audit` via `${CLAUDE_PLUGIN_ROOT}/cypher/record-audit.cypher`, then in **one** Cypher statement convert each `BLOCKER:` into narrowly scoped remediation `Task` node(s) (`origin: 'audit'`, `SPAWNED_BY` the `Audit` node) and set `f.stage = 'execute'`. Validate via `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`, execute Stage 4 for the delta, and loop back to step 1.
 
 ## Stage 6: Green Draft PR
 
@@ -195,7 +195,7 @@ Run up to 3 audit rounds (fresh `relate-code-auditor` runs the full suite, bench
    - Exit `0` (green): update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'done'`, `ci_status: 'green'`, `completed_at`), promote reusable scripts & global gotchas to `_shared/` (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$SCRIPTS" "$GC"`), and go to Final Report.
    - Non-zero (red): keep the orchestrator context-blind — never dump full raw CI logs into this context. Extract only the failing check name(s) and last ~30 error lines via filtered `gh` output (e.g. `gh run view <run-id> --log-failed | grep -E -i -C 2 'error|fail|assert|panic|exception' | tail -n 30`) or delegate log extraction to a read-only `relate-code-researcher` subagent.
      - If round cap hit → update `Feature` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-feature.cypher` (`status: 'escalated'`, `ci_status: 'unresolved'`, preserving `stage: 'pr'`), report failing checks & logs, and stop.
-     - Otherwise, in **one** `.begin` … `.commit` transaction spawn remediation `Task` node(s) (`origin: 'ci'`) and set `f.stage = 'execute', f.ci_status = 'red'`. Validate via `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`, execute Stage 4 for the delta (which returns to Stage 6 step 6 because `pr_number` is set), push `git -C FT push`, update `ci_status: 'pending'`, and re-watch CI.
+     - Otherwise, in **one** Cypher statement spawn remediation `Task` node(s) (`origin: 'ci'`) and set `f.stage = 'execute', f.ci_status = 'red'`. Validate via `${CLAUDE_PLUGIN_ROOT}/cypher/validate.cypher`, execute Stage 4 for the delta (which returns to Stage 6 step 6 because `pr_number` is set), push `git -C FT push`, update `ci_status: 'pending'`, and re-watch CI.
 
 ## Final Report
 

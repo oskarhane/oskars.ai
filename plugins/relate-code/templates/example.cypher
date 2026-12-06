@@ -1,4 +1,3 @@
-.begin
 CREATE (f:Feature {
   slug: 'fast-csv-parser',
   branch: 'oskar/fast-csv-parser',
@@ -94,4 +93,3 @@ CREATE (t_impl)-[:OUTPUT]->(:Field {id: 'streaming-csv-scanner.out.bench_result_
 CREATE (t_impl)-[:SATISFIES]->(a1)
 CREATE (t_impl)-[:SATISFIES]->(a2)
 CREATE (d1)-[:GOVERNS]->(t_impl);
-.commit
