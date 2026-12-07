@@ -67,6 +67,7 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
    - Pull fresh live board entries (`<plugin>/cypher/board-read.cypher` with `--read-only=live --param 'filter={"scope":"<path-prefix>"}'`) only if a sibling finding could explain the failure.
 6. **Run cheap deterministic checks (always).**
    - For `code` / `test` / `harness` / `chore`: run formatter/lint on touched files, scoped typecheck (if fast), targeted unit tests for touched files, and every concrete command in `acceptance` / `test_plan`.
+   - **NEVER background build/test commands and poll with `sleep`** (e.g. `cmd &` followed by `sleep 120; tail ...`). Run scoped check commands synchronously in the foreground with a generous timeout, or rely on harness background completion notifications without polling.
    - **Do NOT** run slow full-repo integration/e2e suites here unless `acceptance` explicitly requires it or you have real uncertainty (if uncertain, add `[uncertain]` to your final reply line so the orchestrator escalates to `deep` review).
    - Keep a short list of commands run in `checks_run`.
 7. **Post or resolve high-signal Message Board updates (optional, terse).**

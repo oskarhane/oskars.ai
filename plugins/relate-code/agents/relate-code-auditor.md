@@ -37,15 +37,16 @@ Every file read, git diff, test, and benchmark runs inside `<FT>` (`git -C <FT> 
 ## STEP 1: RUN FULL VERIFICATION & BENCHMARKS
 
 1. Check `<SCRIPTS>` via `<plugin>/cypher/script-list.cypher` (`--read-only=live --mode jsonl`) for any reusable test/benchmark scripts created during the run.
-2. Run the repo's verification in `<FT>` (run commands in the foreground with a generous timeout rather than background shells so the orchestrator isn't woken with interim messages; never pipe test suites through `| tail` or `| head` — it hides exit codes and discards earlier target summaries):
+2. Run the repo's verification in `<FT>` synchronously in the foreground with a generous timeout — **NEVER background a build/test command and poll it with `sleep`** (e.g. `sleep 120; tail ...`; either run synchronously or rely on harness completion notifications), and never pipe test suites through `| tail` or `| head` (hides exit codes and discards earlier target summaries):
    - Typecheck and lint (where defined)
-   - **Proportional suite scope**: on `fast` track touching 1 crate/package (no shared core/public-API blast radius), run lint/typecheck + that crate's unit tests + feature integration tests + E2E/benchmark rather than unrelated sibling packages; on `standard` track (or shared core changes), run the full repo test suite.
+   - **Proportional suite scope**: on `fast` track or `[mode:single-task]`, run fmt/lint/typecheck + affected crate/package unit tests + **scoped** integration tests filtered to the changed feature/module + E2E/benchmark — **NEVER run unfiltered multi-minute mega integration suites** (leave full-repo integration sweeps to CI). On `standard` track (or shared core/public-API changes), run the full repo test suite.
+   - **Pre-existing unrelated flakes**: if a test completely unrelated to the diff fails, do at most **one** quick targeted check/rerun; if it passes on rerun or is clearly unrelated to touched code paths, note it as a non-blocking pre-existing flake and move on — **NEVER spend multiple reruns or baseline comparisons chasing unrelated flakes**.
    - **Round 2+ re-audit shortcut**: if a prior `Audit` in `feature.cypher` already recorded `tests_passed: true` and remediation only touched tests, docs, or isolated modules, verify every prior blocker is resolved and run lint/typecheck + tests for the remediation-touched modules (re-running benchmarks/E2E only if production code changed) instead of repeating an unchanged full workspace suite.
 3. Run every feature-specific **test harness and benchmark** defined in `FeatureSpec.test_strategy`, `FeatureSpec.benchmark_strategy`, or `harness` tasks.
 4. **Run the feature end-to-end as a user would** (whenever the feature exposes a runnable surface — CLI command, API/HTTP endpoint, web/UI flow, script, plugin entry, or public library call): actually invoke/exercise the real built feature in `<FT>` (never relying solely on mocked unit tests), checking both happy path and key error/edge cases, and capture the exact commands/steps and observed output. Clean up any temporary processes or files you spawn.
 5. Compare measured results directly against `Design.priorities` (e.g. correctness, performance, memory footprint, latency) and `Acceptance` criteria.
 
-Any failing test, lint/type error, broken end-to-end user flow, or missed benchmark/priority target is a **blocking finding**.
+Any failing test caused by the diff, lint/type error, broken end-to-end user flow, or missed benchmark/priority target is a **blocking finding**.
 
 ## STEP 2: TRACEABILITY AUDIT (INPUT → DESIGN → FEATURESPEC → DIFF)
 

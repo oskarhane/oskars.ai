@@ -148,18 +148,17 @@ test("main skill is a thin ICM L1 router pointing to all 7 L2 stage contracts", 
     readFileSync(join(root, "stages", "04_execute.md"), "utf8").includes("mode:single-task"),
     "Stage 4 collapses 1-task review+audit into a single combined pass",
   )
-  assert.ok(
-    readFileSync(join(root, "agents", "relate-code-auditor.md"), "utf8").includes("mode:single-task"),
-    "auditor supports mode:single-task combined pass",
-  )
+  const auditorBody = readFileSync(join(root, "agents", "relate-code-auditor.md"), "utf8")
+  assert.ok(auditorBody.includes("mode:single-task"), "auditor supports mode:single-task combined pass")
+  assert.ok(auditorBody.includes("Pre-existing unrelated flakes"), "auditor caps unrelated flake chasing")
+  assert.ok(auditorBody.includes("poll it with `sleep`"), "auditor forbids sleep-polling builds/tests")
   assert.ok(
     readFileSync(join(root, "agents", "relate-code-reviewer.md"), "utf8").includes("NEVER fail"),
     "reviewer enforces strict fail bar against unrequested scope/ceremony",
   )
-  assert.ok(
-    readFileSync(join(root, "agents", "relate-code-implementer.md"), "utf8").includes("ZERO narrative code comments"),
-    "implementer carries explicit zero-narrative-comment bar",
-  )
+  const implBody = readFileSync(join(root, "agents", "relate-code-implementer.md"), "utf8")
+  assert.ok(implBody.includes("ZERO narrative code comments"), "implementer carries explicit zero-narrative-comment bar")
+  assert.ok(implBody.includes("poll with `sleep`"), "implementer forbids sleep-polling builds/tests")
 })
 
 test("resume, fleet, and distill skills wire stage contracts and helpers cleanly", () => {
