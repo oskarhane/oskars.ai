@@ -68,8 +68,9 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
    - If `failed_criteria` names a merge conflict with `<BRANCH>`, run `git -C <worktree> rebase <BRANCH>`, resolve cleanly, and re-run checks.
    - Pull fresh live board entries (`<plugin>/cypher/board-read.cypher` with `--read-only=live --param 'filter={"scope":"<path-prefix>"}'`) only if a sibling finding could explain the failure.
 6. **Run proportional checks (use judgment, trust downstream verification).**
-   - For `code` / `test` / `harness` / `chore`: run fast, targeted checks for your change — formatter/lint on touched files, scoped typecheck (if fast), targeted unit tests for touched files/modules, and any concrete command in `acceptance` / `test_plan`.
+   - For `code` / `test` / `harness` / `chore`: run fast, targeted checks for your change — formatter/lint on touched files, scoped typecheck (if fast), targeted unit tests (e.g. `--lib <module>` rather than unfiltered crate test targets), and any concrete command in `acceptance` / `test_plan`.
    - **Verify what is risky; skip slow repo-wide sweeps**: if a specific edge case or interaction feels genuinely risky, test that targeted path directly (or append `[uncertain]` to your final reply so review checks it deeply). Otherwise assume broad integration, end-to-end, and full-repo suites are verified later in the chain (audit + CI) — **do NOT** burn minutes running slow unfiltered test suites here unless `acceptance` explicitly requires it.
+   - **Bound ad-hoc repro/perf/baseline runs**: wrap ad-hoc CLI/perf repros in a short timeout (e.g. `timeout 30`), and **never run an unoptimized baseline binary on large perf-scale inputs** (use small N for semantic checks, large N only on your fix).
    - **NEVER background build/test commands and poll with `sleep`** (e.g. `cmd &` followed by `sleep 120; tail ...`). Run scoped check commands synchronously in the foreground with a generous timeout, or rely on harness background completion notifications without polling.
    - Keep a short list of commands run in `checks_run`.
 7. **Post or resolve high-signal Message Board updates (optional, terse).**

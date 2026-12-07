@@ -13,7 +13,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
 
 1. **CLAIM**: run `<plugin>/cypher/dispatch.cypher` (buffered-stdin retry on exit `5`).
 2. **DISPATCH (parallel, warm retries, STRICT 1-LINE PROMPTS)**:
-   - **Single-task shortcut**: if there is only **1** task in the entire graph (zero concurrent siblings), run it directly in `FT` (already an isolated git worktree; pass `--no-merge` to `land-and-record`) to avoid compiling a duplicate `target/`/`node_modules`.
+   - **Single-task shortcut**: if there is only **1** task in the entire graph (zero concurrent siblings), **still dispatch `relate-code-implementer`** (the orchestrator NEVER edits code or runs builds/tests itself — always delegate!) and simply pass `Worktree: <FT>` (already an isolated git worktree, avoiding a duplicate `target/`/`node_modules`; pass `--no-merge` to `land-and-record`).
    - Else create/reuse worktrees for all claimed file-touching tasks (`code|test|harness|chore`) in one call:
      ```bash
      python3 "<plugin>/scripts/orch.py" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...

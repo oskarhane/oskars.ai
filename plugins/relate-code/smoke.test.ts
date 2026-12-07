@@ -144,14 +144,14 @@ test("main skill is a thin ICM L1 router pointing to all 7 L2 stage contracts", 
     assert.ok(main.content.includes(p), `references ${p}`)
     assert.ok(readFileSync(p, "utf8").includes("Do NOT load:"), `${agent}.md carries Do NOT load guardrail`)
   }
-  assert.ok(
-    readFileSync(join(root, "stages", "04_execute.md"), "utf8").includes("mode:single-task"),
-    "Stage 4 collapses 1-task review+audit into a single combined pass",
-  )
+  const stage4Body = readFileSync(join(root, "stages", "04_execute.md"), "utf8")
+  assert.ok(stage4Body.includes("mode:single-task"), "Stage 4 collapses 1-task review+audit into a single combined pass")
+  assert.ok(stage4Body.includes("still dispatch `relate-code-implementer`"), "Stage 4 delegates 1-task work instead of root self-implementing")
   const auditorBody = readFileSync(join(root, "agents", "relate-code-auditor.md"), "utf8")
   assert.ok(auditorBody.includes("mode:single-task"), "auditor supports mode:single-task combined pass")
   assert.ok(auditorBody.includes("Pre-existing unrelated flakes"), "auditor caps unrelated flake chasing")
   assert.ok(auditorBody.includes("poll it with `sleep`"), "auditor forbids sleep-polling builds/tests")
+  assert.ok(auditorBody.includes("unoptimized base binary"), "auditor caps ad-hoc CLI/baseline perf runs")
   assert.ok(
     readFileSync(join(root, "agents", "relate-code-reviewer.md"), "utf8").includes("NEVER fail"),
     "reviewer enforces strict fail bar against unrequested scope/ceremony",

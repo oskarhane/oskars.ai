@@ -26,7 +26,7 @@ One job: resolve input, open an isolated feature git worktree (`FT`), initialize
    python3 "<plugin>/scripts/fleet.py" bootstrap-shared "$WT" "$GC"
    ```
    Seed returned `shared_notes` (≤5, preserving each note's `scope`) via `orch.py post-msg` and register copied `shared_scripts` via `<plugin>/cypher/script-register.cypher`. If `Cargo.toml` exists in `FT`, post a `global` `cache` note recommending `CARGO_TARGET_DIR=<FT>/target`.
-7. **Fast-track shortcut**: if `track == 'fast'` and input is unambiguous, read the 1–5 relevant files directly in `FT`, write **one compact `$WT/fast.json` (≤ 3 KB)** with `{destination, priorities, architecture, integration_plan, decisions?, acceptance (1–3 bullets), tasks (1 code task including its own unit tests — or 2 parallel disjoint tasks if they genuinely run concurrently with zero file overlap)}`, run:
+7. **Fast-track shortcut**: if `track == 'fast'` and input is unambiguous, read the 1–5 relevant files directly in `FT` (**read-only — never run builds, tests, or perf repros in Stage 0**), write **one compact `$WT/fast.json` (≤ 3 KB)** with `{destination, priorities, architecture, integration_plan, decisions?, acceptance (1–3 bullets), tasks (1 code task including its own unit tests — or 2 parallel disjoint tasks if they genuinely run concurrently with zero file overlap)}`, run:
    ```bash
    python3 "<plugin>/scripts/orch.py" save-fast "$VAULT" "$WT/fast.json"
    ```
