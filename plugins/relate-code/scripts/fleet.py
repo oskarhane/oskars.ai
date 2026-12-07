@@ -13,6 +13,9 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
+TOOLING_RE = re.compile(
+    r"\b(relate\s*1\.\d|markdown\s+vault|codec|opencode|claude\s+code|gh\s+pr\s+checks)\b", re.I
+)
 
 
 def utc_now():
@@ -483,10 +486,17 @@ def git_head_sha(repo_root=None):
 
 
 def cmd_promote_shared(args):
-    if len(args) < 3:
-        raise RuntimeError("usage: fleet.py promote-shared <FEATURE_VAULT> <SCRIPTS_DIR> <GC> [REPO_ROOT]")
-    fvault, scripts_dir, gc = Path(args[0]), Path(args[1]), Path(args[2])
-    repo_root = Path(args[3]) if len(args) > 3 else None
+    include_all = False
+    positional = []
+    for a in args:
+        if a == "--include-all":
+            include_all = True
+        else:
+            positional.append(a)
+    if len(positional) < 3:
+        raise RuntimeError("usage: fleet.py promote-shared [--include-all] <FEATURE_VAULT> <SCRIPTS_DIR> <GC> [REPO_ROOT]")
+    fvault, scripts_dir, gc = Path(positional[0]), Path(positional[1]), Path(positional[2])
+    repo_root = Path(positional[3]) if len(positional) > 3 else None
     shared_root = gc / "relate-code" / "_shared"
     shared_scripts = shared_root / "scripts"
     shared_scripts.mkdir(parents=True, exist_ok=True)
@@ -500,7 +510,7 @@ def cmd_promote_shared(args):
 
     _, _, _, script_rows = run_relate(
         fvault,
-        "MATCH (sc:Script) RETURN sc.name AS name, sc.purpose AS purpose, sc.usage AS usage;",
+        "MATCH (sc:Script) RETURN sc.name AS name, sc.purpose AS purpose, sc.usage AS usage, coalesce(sc.durable, false) AS durable;",
         read_only=True,
     )
     script_meta = {r["name"]: r for r in script_rows}
@@ -511,11 +521,13 @@ def cmd_promote_shared(args):
         for src in scripts_dir.iterdir():
             if not src.is_file() or src.name.endswith(".tmp") or ".tmp." in src.name:
                 continue
+            meta = script_meta.get(src.name) or {}
+            if not include_all and not meta.get("durable", False):
+                continue
             tmp = shared_scripts / f"{src.name}.tmp.{os.getpid()}"
             shutil.copy2(src, tmp)
             tmp.chmod(tmp.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             tmp.replace(shared_scripts / src.name)
-            meta = script_meta.get(src.name) or {}
             prev = scripts_index.get(src.name) or {}
             scripts_index[src.name] = {
                 "name": src.name,
@@ -544,9 +556,10 @@ def cmd_promote_shared(args):
                 index_by_key[key] = len(stored_notes)
                 stored_notes.append(obj)
 
+    durable_filter = "" if include_all else " AND coalesce(m.durable, false) = true"
     _, _, _, msgs = run_relate(
         fvault,
-        "MATCH (m:Message {resolved: false}) WHERE m.category IN ['cache', 'gotcha', 'workaround', 'script'] RETURN m.category AS category, coalesce(m.scope, 'global') AS scope, m.text AS text;",
+        f"MATCH (m:Message {{resolved: false}}) WHERE m.category IN ['cache', 'gotcha', 'workaround', 'script']{durable_filter} RETURN m.category AS category, coalesce(m.scope, 'global') AS scope, m.text AS text;",
         read_only=True,
     )
     notes_promoted = 0
@@ -636,6 +649,8 @@ def cmd_bootstrap_shared(args):
             if not line.strip():
                 continue
             obj = json.loads(line)
+            if TOOLING_RE.search(obj.get("text", "")):
+                continue
             scope = obj.get("scope") or "global"
             obj["scope"] = scope
             if scope == "global":
@@ -689,7 +704,6 @@ def cmd_distill_candidates(args):
                 }
             )
 
-    tooling_re = re.compile(r"\b(relate\s*1\.\d|markdown\s+vault|codec|opencode|claude\s+code|gh\s+pr\s+checks)\b", re.I)
     repo_gotchas = []
     tooling_issues = []
     if notes_file.exists():
@@ -701,7 +715,7 @@ def cmd_distill_candidates(args):
             if repo_root and scope != "global":
                 scope_exists = (repo_root / scope).exists()
                 obj["scope_exists"] = scope_exists
-            if tooling_re.search(obj.get("text", "")):
+            if TOOLING_RE.search(obj.get("text", "")):
                 tooling_issues.append(obj)
             else:
                 repo_gotchas.append(obj)
@@ -732,6 +746,100 @@ def cmd_distill_candidates(args):
                 "repo_gotchas": repo_gotchas,
                 "tooling_issues": tooling_issues,
                 "features_scanned": len(completed),
+            }
+        )
+    )
+
+
+def cmd_archive_feature(args):
+    if len(args) < 2:
+        raise RuntimeError("usage: fleet.py archive-feature <FEATURE_VAULT> <GC>")
+    fvault, gc = Path(args[0]), Path(args[1])
+    feature_sql = (CYPHER_DIR / "feature.cypher").read_text(encoding="utf-8")
+    telemetry_sql = (CYPHER_DIR / "telemetry.cypher").read_text(encoding="utf-8")
+    frc, _, ferr, frows = run_relate(fvault, feature_sql, read_only=True)
+    if frc != 0 or not frows:
+        raise RuntimeError(f"feature.cypher failed: {ferr or 'no Feature node'}")
+    trc, _, terr, trows = run_relate(fvault, telemetry_sql, read_only=True)
+    if trc != 0:
+        raise RuntimeError(f"telemetry.cypher failed: {terr}")
+
+    feat = frows[0]
+    slug = feat.get("slug") or fvault.parent.name
+    decisions = [
+        {
+            "id": d.get("id"),
+            "title": d.get("title"),
+            "choice": d.get("choice"),
+            "stage": d.get("stage"),
+            "status": d.get("status"),
+            "decided_by": d.get("decided_by"),
+        }
+        for d in (feat.get("decisions") or [])
+    ]
+    audits = [
+        {
+            "round": a.get("round"),
+            "verdict": a.get("verdict"),
+            "tests_passed": a.get("tests_passed"),
+            "benchmarks_summary": a.get("benchmarks_summary"),
+            "duration_ms": a.get("duration_ms"),
+        }
+        for a in (feat.get("audits") or [])
+    ]
+    task_runs = [r for r in trows if r.get("kind") == "task"]
+    record = {
+        "slug": slug,
+        "external_id": feat.get("external_id"),
+        "branch": feat.get("branch"),
+        "track": feat.get("track"),
+        "stage": feat.get("stage"),
+        "status": feat.get("status"),
+        "pr_url": feat.get("pr_url"),
+        "pr_number": feat.get("pr_number"),
+        "archived_at": utc_now(),
+        "decisions": decisions,
+        "audits": audits,
+        "runs": trows,
+        "totals": {
+            "task_runs": len(task_runs),
+            "audits": len(audits),
+            "duration_ms": sum(int(r.get("duration_ms") or 0) for r in trows),
+            "tokens_in": sum(int(r.get("tokens_in") or 0) for r in trows),
+            "tokens_out": sum(int(r.get("tokens_out") or 0) for r in trows),
+        },
+    }
+
+    shared_root = gc / "relate-code" / "_shared"
+    shared_root.mkdir(parents=True, exist_ok=True)
+    history_file = shared_root / "history.jsonl"
+    existing = []
+    replaced = False
+    if history_file.exists():
+        for line in history_file.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            if obj.get("slug") == slug:
+                existing.append(record)
+                replaced = True
+            else:
+                existing.append(obj)
+    if not replaced:
+        existing.append(record)
+
+    tmp_hist = shared_root / f"history.jsonl.tmp.{os.getpid()}"
+    tmp_hist.write_text("\n".join(json.dumps(x) for x in existing) + "\n", encoding="utf-8")
+    tmp_hist.replace(history_file)
+
+    print(
+        json.dumps(
+            {
+                "archived": slug,
+                "history_file": str(history_file),
+                "task_runs": len(task_runs),
+                "audits": len(audits),
+                "decisions": len(decisions),
             }
         )
     )
@@ -775,7 +883,7 @@ status_path.write_text(json.dumps({"status": "done" if rc == 0 else "failed", "e
 def main():
     if len(sys.argv) < 2:
         raise RuntimeError(
-            "usage: fleet.py <init|ingest|claim-slots|update-issue|collect-questions|apply-answers|promote-shared|bootstrap-shared|distill-candidates|spawn-cli> ..."
+            "usage: fleet.py <init|ingest|claim-slots|update-issue|collect-questions|apply-answers|promote-shared|bootstrap-shared|distill-candidates|archive-feature|spawn-cli> ..."
         )
     cmd, rest = sys.argv[1], sys.argv[2:]
     dispatch = {
@@ -788,6 +896,7 @@ def main():
         "promote-shared": cmd_promote_shared,
         "bootstrap-shared": cmd_bootstrap_shared,
         "distill-candidates": cmd_distill_candidates,
+        "archive-feature": cmd_archive_feature,
         "spawn-cli": cmd_spawn_cli,
     }
     fn = dispatch.get(cmd)

@@ -83,4 +83,4 @@ relate_write() {
 | `cypher/fleet-validate.cypher` | `--read-only=live` | Fleet vault invariant check |
 | `cypher/fleet-status.cypher` | `--read-only=live` | Full Fleet batch, issues, conflict/dep edges, sessions, token roll-up |
 | `scripts/orch.py` | Python 3 stdlib | JSON-driven stage writers (`init-feature`, `save-design`, `save-spec`, `save-tasks`), `post-msg`/`resolve-msg`, batch `worktrees`, `auto-gate`, and atomic `land-and-record` |
-| `scripts/fleet.py` | Python 3 stdlib | Fleet vault init, dedupe+conflict ingest, stacked conflict-free slot claims, Q&A batching, `_shared` cache, CLI spawner |
+| `scripts/fleet.py` | Python 3 stdlib | Fleet vault init, dedupe+conflict ingest, stacked conflict-free slot claims, Q&A batching, durable-only `_shared` promotion, tooling-filtered bootstrap, `_shared/history.jsonl` archiving (`archive-feature`), `distill-candidates`, CLI spawner |

@@ -719,8 +719,11 @@ test("orch.py JSON stage writers (init-feature -> save-design -> save-spec -> sa
     assert.equal(r3.created, 2)
     assert.deepEqual(r3.violations, [], "auto-wired DEPENDS_ON/FROM passes validate.cypher cleanly")
 
-    const posted = runOrch(["post-msg", vault, "gotcha", "src/a.ts", "step-one", "Watch out; semicolons & quotes work!"])
+    const posted = runOrch(["post-msg", "--durable", vault, "gotcha", "src/a.ts", "step-one", "Watch out; semicolons & quotes work!"])
     assert.equal(posted.id, "m-step-one-1")
+    assert.equal(posted.durable, true)
+    const ephemeral = runOrch(["post-msg", vault, "cache", "global", "step-one", "ADR-0799 minted for this ticket"])
+    assert.equal(ephemeral.durable, false)
     const tooLong = spawnSync("python3", [orchPath, "post-msg", vault, "gotcha", "src/a.ts", "step-one", "x".repeat(401)], {
       encoding: "utf8",
     })

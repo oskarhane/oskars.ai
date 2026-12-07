@@ -39,13 +39,19 @@ Present the full inventory:
 
 Ask once for confirmation. If declined, delete nothing and stop.
 
-## Step 3: Delete in safe order
+## Step 3: Archive, promote, and delete in safe order
 
-1. Remove leftover task worktrees (`git worktree remove --force`) and delete `relate-code/<slug>/*` branches (`git branch -D`).
-2. Remove `FT` (only if opened by relate-code, never the user's main checkout): `git worktree remove --force FT`.
-3. Delete `BRANCH`: try `git branch -d "$BRANCH"` first; fall back to `git branch -D "$BRANCH"` only if Step 1 confirmed it landed OR the user explicitly confirmed deleting the listed unmerged/local-only commits.
-4. Remove `WT` (`rm -rf WT`), `rmdir GC/relate-code 2>/dev/null || true`, and `git worktree prune`.
+1. **Preserve durable knowledge & telemetry before deleting `WT`** (when `VAULT` exists):
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$WT/scripts" "$GC" ${FT:+"$FT"}
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" archive-feature "$VAULT" "$GC"
+   ```
+   This captures any late CI-fix durable notes/scripts into `_shared/` and appends one compact decisions + audit + telemetry record into `<GC>/relate-code/_shared/history.jsonl`.
+2. Remove leftover task worktrees (`git worktree remove --force`) and delete `relate-code/<slug>/*` branches (`git branch -D`).
+3. Remove `FT` (only if opened by relate-code, never the user's main checkout): `git worktree remove --force FT`.
+4. Delete `BRANCH`: try `git branch -d "$BRANCH"` first; fall back to `git branch -D "$BRANCH"` only if Step 1 confirmed it landed OR the user explicitly confirmed deleting the listed unmerged/local-only commits.
+5. Remove `WT` (`rm -rf WT`), `rmdir GC/relate-code 2>/dev/null || true`, and `git worktree prune`.
 
 ## Step 4: Report
 
-Report what was removed and anything kept (e.g. remote branch untouched).
+Report what was archived/promoted (`_shared/history.jsonl` + any durable notes/scripts), what was removed, and anything kept (e.g. remote branch untouched).

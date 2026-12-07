@@ -166,6 +166,12 @@ test("resume, fleet, and distill skills wire stage contracts and helpers cleanly
   assert.ok(distill.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(distill.content.includes("distill-candidates"))
   assert.ok(distill.content.includes("Docs over outputs"))
+
+  const cleanup = skills.find((s) => s.id === "relate-code-cleanup")
+  assert.ok(cleanup)
+  assert.ok(cleanup.content.includes(join(root, "scripts", "fleet.py")))
+  assert.ok(cleanup.content.includes("promote-shared"))
+  assert.ok(cleanup.content.includes("archive-feature"))
 })
 
 test("commands forward arguments to session.prompt", async () => {

@@ -57,7 +57,7 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
      2. **Scoped check wrapper** — a combined fmt + lint/clippy + scoped unit test command run across retries or sibling tasks
      3. **Benchmark / profile runner** — isolated perf/memory measurement emitting compact JSON
      4. Any other 3+ step or token-heavy workflow.
-   - Write atomically (`<SCRIPTS>/<kebab-name>.tmp.$$` → `chmod +x` → `mv`), register via `<plugin>/cypher/script-register.cypher`, and announce on the board (`python3 <plugin>/scripts/orch.py post-msg <VAULT> script <scope> <slug> "<usage>"`).
+   - Write atomically (`<SCRIPTS>/<kebab-name>.tmp.$$` → `chmod +x` → `mv`), register via `<plugin>/cypher/script-register.cypher` (set `"durable": true` ONLY for universal repo-wide scripts useful to unrelated future tickets; leave default `false` for ticket-specific repro scripts), and announce on the board (`python3 <plugin>/scripts/orch.py post-msg <VAULT> script <scope> <slug> "<usage>"`).
 4. **Do the work according to `type`.**
    - **`code` / `test` / `harness` / `chore`**: work exclusively in `<worktree>` on branch `relate-code/<feature>/<slug>`. Provision deps using cached/scripted setup if needed. Commit with `<feature>/<slug>: <what changed>` and leave `<worktree>` clean. Never merge into `<BRANCH>` or push.
    - **`research` / `decision` / `verify`**: `<worktree>` is `<FT>` (read-only). Make zero edits or commits; deliver purely via `outputs` (including cited `file:line` findings or recommended follow-up tasks when declared in `outputs`).
@@ -70,10 +70,11 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
    - **Do NOT** run slow full-repo integration/e2e suites here unless `acceptance` explicitly requires it or you have real uncertainty (if uncertain, add `[uncertain]` to your final reply line so the orchestrator escalates to `deep` review).
    - Keep a short list of commands run in `checks_run`.
 7. **Post or resolve high-signal Message Board updates (optional, terse).**
-   - Only post when you discovered a genuine `gotcha`, `workaround`, `conflict`, `cache`, or `script` that helps siblings/downstream tasks (set `scope` to a repo path prefix like `"src/csv"` whenever local, or `"global"` for repo-wide env/setup/scripts; ≤400 chars — keep terse so it is never rejected; max 5 messages per task; no status chatter):
+   - Only post when you discovered a genuine `gotcha`, `workaround`, `conflict`, `cache`, or `script` that helps siblings/downstream tasks (set `scope` to a repo path prefix like `"src/csv"` whenever local, or `"global"` for all tasks in this feature; ≤400 chars — keep terse so it is never rejected; max 5 messages per task; no status chatter):
      ```bash
-     python3 <plugin>/scripts/orch.py post-msg <VAULT> <category> <scope> <slug> "<terse text>"
+     python3 <plugin>/scripts/orch.py post-msg [--durable] <VAULT> <category> <scope> <slug> "<terse text>"
      ```
+     Pass `--durable` **only** for cross-feature repo knowledge that outlives this ticket (repo build/env quirks, pre-existing `main` test flakes, lasting module invariants). Omit `--durable` (default `false`) for ticket-specific notes (minted ADR numbers, task handoffs, ticket-only caches).
    - If your change permanently fixes a `gotcha` or `conflict` listed in `messages`, resolve it so downstream tasks stop seeing stale warnings:
      ```bash
      python3 <plugin>/scripts/orch.py resolve-msg <VAULT> <msg-id> <slug>

@@ -149,9 +149,10 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 ### `Message` (Graph-Scoped Agent Message Board)
 - `name` (string, unique, `m-<author_task>-<seq>` — Markdown vault filename key)
 - `category` (string: `gotcha | workaround | conflict | cache | script`)
-- `scope` (string, non-blank: `'global'` or repo path prefix such as `'src/csv'`)
+- `scope` (string, non-blank: `'global'` for all tasks in this feature, or repo path prefix such as `'src/csv'`)
 - `resolved` (boolean, default `false`; resolved entries drop out of downstream L0 briefs)
 - `resolved_by` (string, optional: task slug or `'orchestrator'`)
+- `durable` (boolean, default `false`; only `durable: true` messages promote to `_shared/notes.jsonl` for future features)
 - `text` (string, non-blank, ≤400 chars; messages >400 chars are rejected rather than truncated mid-identifier)
 - `author_task` (string, task slug or `orchestrator`)
 - `at` (string, UTC ISO-8601)
@@ -162,6 +163,7 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `purpose` (string, non-blank, ≤160 chars)
 - `usage` (string, non-blank, ≤240 chars)
 - `created_by_task` (string, task slug or `orchestrator`)
+- `durable` (boolean, default `false`; only `durable: true` scripts promote to `_shared/scripts/` for future features)
 - `at` (string, UTC ISO-8601)
 
 ### `Symbol`

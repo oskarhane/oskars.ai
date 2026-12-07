@@ -618,16 +618,23 @@ def cmd_save_tasks(args):
 
 
 def cmd_post_msg(args):
-    if len(args) < 5:
-        raise RuntimeError("usage: orch.py post-msg <VAULT> <category> <scope> <author> <text>")
-    vault, category, scope, author, text = args[0], args[1], args[2], args[3], " ".join(args[4:]).strip()
+    durable = False
+    rest = []
+    for a in args:
+        if a == "--durable" and not rest:
+            durable = True
+        else:
+            rest.append(a)
+    if len(rest) < 5:
+        raise RuntimeError("usage: orch.py post-msg [--durable] <VAULT> <category> <scope> <author> <text>")
+    vault, category, scope, author, text = rest[0], rest[1], rest[2], rest[3], " ".join(rest[4:]).strip()
     if len(text) > 400:
         raise RuntimeError(f"message text is {len(text)} chars (max 400); tighten instead of truncating")
     sql = (CYPHER_DIR / "board-post.cypher").read_text(encoding="utf-8")
     rc, _, err, rows = run_relate(
         vault,
         sql,
-        params={"msg": {"category": category, "scope": scope, "author_task": author, "text": text}},
+        params={"msg": {"category": category, "scope": scope, "author_task": author, "durable": durable, "text": text}},
     )
     if rc != 0:
         raise RuntimeError(f"post-msg failed: {err}")

@@ -147,6 +147,7 @@ CREATE CONSTRAINT message_scope_exists FOR (n:Message) REQUIRE n.scope IS NOT NU
 CREATE CONSTRAINT message_resolved FOR (n:Message) REQUIRE n.resolved IS :: BOOLEAN;
 CREATE CONSTRAINT message_resolved_exists FOR (n:Message) REQUIRE n.resolved IS NOT NULL;
 CREATE CONSTRAINT message_resolved_by FOR (n:Message) REQUIRE n.resolved_by IS :: STRING;
+CREATE CONSTRAINT message_durable FOR (n:Message) REQUIRE n.durable IS :: BOOLEAN;
 CREATE CONSTRAINT message_text FOR (n:Message) REQUIRE n.text IS :: STRING;
 CREATE CONSTRAINT message_text_exists FOR (n:Message) REQUIRE n.text IS NOT NULL;
 CREATE CONSTRAINT message_author FOR (n:Message) REQUIRE n.author_task IS :: STRING;
@@ -164,6 +165,7 @@ CREATE CONSTRAINT script_usage FOR (n:Script) REQUIRE n.usage IS :: STRING;
 CREATE CONSTRAINT script_usage_exists FOR (n:Script) REQUIRE n.usage IS NOT NULL;
 CREATE CONSTRAINT script_by FOR (n:Script) REQUIRE n.created_by_task IS :: STRING;
 CREATE CONSTRAINT script_by_exists FOR (n:Script) REQUIRE n.created_by_task IS NOT NULL;
+CREATE CONSTRAINT script_durable FOR (n:Script) REQUIRE n.durable IS :: BOOLEAN;
 CREATE CONSTRAINT script_at FOR (n:Script) REQUIRE n.at IS :: STRING;
 CREATE CONSTRAINT script_at_exists FOR (n:Script) REQUIRE n.at IS NOT NULL;
 
