@@ -19,7 +19,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
      python3 "<plugin>/scripts/orch.py" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...
      ```
      Read-only tasks (`research|decision`) receive `FT` read-only.
-   - Record start time (`started_at`, `START_MS`) and launch all claimed tasks in parallel (`run_in_background: true` / `background: true`):
+   - Record start time (`started_at`, `START_MS`) and **launch the ENTIRE claimed frontier in parallel in a single turn** (`run_in_background: true` / `background: true`; never serialize independent ready tasks one-by-one):
      - **Fresh attempt** (attempt 1, `fallback`, or resumed without handle): dispatch `relate-code-implementer` with **ONLY this exact 1-line prompt (≤ 350 chars — append NOTHING: no title, acceptance, design, file paths, or code snippets; the agent reads its brief from the vault itself)**:
        ```text
        relate-code task `<task-slug>`. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/relate-code-implementer.md.
@@ -50,7 +50,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
      Pass `--no-merge` on fail/read-only/single-task-FT; pass `--drop-worktree` on `fallback` retry. On `stop` with `failed`, claim nothing more and drain in-flight work.
 5. **DYNAMIC GRAPH MUTATION (atomic)**:
    - If a completed `research` task or `CONTRADICTS` finding requires new/cancelled tasks or a superseding `Decision`, execute the full mutation in one Cypher statement (linking `GOVERNS` on mid-run decisions) and validate via `<plugin>/cypher/validate.cypher`. Prompt the user only if a user-locked destination/scope must change.
-6. Re-run `dispatch.cypher` immediately after every record or mutation.
+6. **True dataflow (no wave barriers)**: re-run `dispatch.cypher` immediately after every record or mutation and dispatch newly unblocked tasks right away without waiting for unrelated in-flight tasks.
 7. **Exit**: when frontier is empty and nothing is in flight, run `<plugin>/cypher/attention.cypher` (`--read-only=live`):
    - Any `failed` task → update `Feature` via `<plugin>/cypher/set-feature.cypher` (`status: 'escalated'`, preserving `stage: 'execute'`) and report to user.
    - Else if combined 1-task Review+Audit already passed and set `stage = 'pr'` → go straight to `stages/06_pr.md`.

@@ -1,6 +1,6 @@
 # Stage 3: Extract Tasks
 
-One job: decompose `Design` + `FeatureSpec` into the **fewest coherent `Task` nodes** that capture real parallelism — zero ceremony tasks, zero redundant `verify` tasks.
+One job: decompose `Design` + `FeatureSpec` into a wide, shallow task DAG that **maximizes real parallelism** across independent worktrees — zero serial chains, zero ceremony tasks, zero redundant `verify` tasks.
 
 ## Inputs
 - Working: `$WT/design.json`, `$WT/spec.json`
@@ -9,10 +9,9 @@ One job: decompose `Design` + `FeatureSpec` into the **fewest coherent `Task` no
 **Do NOT load:** Stages 00–02, 04–06, `agents/*.md`, or source files already summarized in `spec.json`.
 
 ## Process
-1. **Chart the largest coherent task one context can implement precisely — including its own unit tests.**
-   - Every extra task costs a full worktree, compile, subagent run, review, and merge (~5–10 min in compiled repos).
-   - **Never split a task from its own unit tests**, and **never build a sequential chain** of tasks one agent could implement cleanly in one pass.
-   - Split ONLY when 2+ tasks truly run in parallel (real fan-out), or a join integration test depends on 2+ parallel code tasks.
+1. **Maximize real fan-out; ban serial chains and fake splits.**
+   - **Actively fan out** into parallel tasks whenever 2+ disjoint modules, crates, layers (e.g. backend + frontend, engine + CLI, code + independent benchmark harness), or clean interface-separated file groups can execute simultaneously with zero file overlap. Put shared contracts in `spec.json` / `decisions` so parallel tasks launch together on wave 1, with a join integration test only if cross-module wiring must be verified after merge.
+   - **Never create fake parallelism**: each task owns its own unit tests (**never split a task from its own unit tests**), and **never build a sequential chain** of tasks one agent could implement cleanly in one pass (every unnecessary serial hop pays a full worktree, compile, review, and merge).
 2. **Hard bans (enforced by `orch.py save-tasks` & `validate.cypher`)**:
    - **NEVER chart a `verify` task** (`verify-gates`, `verify-full-gates`, etc.) to run fmt, clippy, lint, or test suites — Stage 5 Audit already runs full verification once (`orch.py save-tasks` rejects `type: 'verify'`).
    - **NEVER chart standalone ceremony tasks** for unrequested ADRs (`decision`), changelogs (`.changes/`), or broad doc sweeps (`docs/`). Orphan `chore` tasks fail `validate.cypher`. If the repo needs a tiny changelog fragment or doc note, fold it into the `code` task or handle it in Stage 6 right before `gh pr create`.
