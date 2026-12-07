@@ -24,10 +24,10 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
 
 ## ENGINEERING BAR (MANDATORY)
 
-1. **Direct, elegant, no gratuitous abstraction**: Implement in the most fitting, straightforward way. **Always prefer no abstraction unless keeping it direct is genuinely awkward.** No speculative interfaces, wrapper layers, feature flags, or options that no acceptance criterion requires.
-2. **Avoid code comments**: Write clear, self-explanatory code. Do **not** add inline or explanatory comments. Only include a comment if the repo explicitly requires one (e.g. a linter directive or mandatory public docstring convention).
+1. **Direct, elegant, no gratuitous abstraction**: Implement in the most fitting, straightforward way. **Always prefer no abstraction unless keeping it direct is genuinely awkward.** No speculative interfaces, wrapper layers, extra enums/state machines, feature flags, or options that no acceptance criterion requires.
+2. **ZERO narrative code comments**: Write clear, self-explanatory code — do **not** add inline/explanatory comments (`// ...`, `# ...`, `/* ... */`) or verbose multi-line doc comments (`///`) on private/internal functions. Keep comments **ONLY** for compiler/linter directives (`#[allow(...)]`, `// eslint-disable-...`) or terse 1-line public API docstrings where the repo explicitly mandates them. **Before committing, scan `git -C <worktree> diff` and strip every narrative comment you added.**
 3. **Respect priorities and decisions**: Your brief carries `priorities` (e.g. correctness, memory, performance) and active `decisions`. Honor them without over-engineering.
-4. **Always work inside `<worktree>`**: Never edit, commit, or run destructive commands in the main checkout, `<FT>`, or another task's worktree.
+4. **Always work inside `<worktree>`**: Never edit, commit, or run destructive commands in the main checkout or any worktree other than `<worktree>` (on 1-task features, `<worktree>` is `<FT>`).
 
 ## VAULT CONCURRENCY RULES
 
@@ -59,7 +59,7 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
      4. Any other 3+ step or token-heavy workflow.
    - Write atomically (`<SCRIPTS>/<kebab-name>.tmp.$$` → `chmod +x` → `mv`), register via `<plugin>/cypher/script-register.cypher` (set `"durable": true` ONLY for universal repo-wide scripts useful to unrelated future tickets; leave default `false` for ticket-specific repro scripts), and announce on the board (`python3 <plugin>/scripts/orch.py post-msg <VAULT> script <scope> <slug> "<usage>"`).
 4. **Do the work according to `type`.**
-   - **`code` / `test` / `harness` / `chore`**: work exclusively in `<worktree>` on branch `relate-code/<feature>/<slug>`. Provision deps using cached/scripted setup if needed. Commit with `<feature>/<slug>: <what changed>` and leave `<worktree>` clean. Never merge into `<BRANCH>` or push.
+   - **`code` / `test` / `harness` / `chore`**: work exclusively in `<worktree>` (on `relate-code/<feature>/<slug>`, or directly on `<BRANCH>` when `<worktree>` is `<FT>` on a 1-task feature). Provision deps using cached/scripted setup if needed. Before committing, scan `git -C <worktree> diff` and remove any narrative/inline comments you added. Commit with `<feature>/<slug>: <what changed>` and leave `<worktree>` clean. Never merge into `<BRANCH>` or push.
    - **`research` / `decision` / `verify`**: `<worktree>` is `<FT>` (read-only). Make zero edits or commits; deliver purely via `outputs` (including cited `file:line` findings or recommended follow-up tasks when declared in `outputs`).
 5. **On a retry** (either a **warm retry** message in this same session, or a cold restart with non-empty `failed_criteria`):
    - `<worktree>` holds your earlier commits; fix exactly the failed criteria without re-exploring from scratch.

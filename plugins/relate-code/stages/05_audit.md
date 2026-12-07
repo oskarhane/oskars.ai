@@ -9,6 +9,8 @@ One job: dispatch a fresh end-to-end auditor in `FT` (handle-only), record the `
 **Do NOT load:** `feature.cypher` JSON into the orchestrator, raw diffs, `agents/relate-code-auditor.md`, or Stages 00–04/06.
 
 ## Process
+If Stage 4 already recorded a passing `Audit` via the 1-task combined Review+Audit pass (`Feature.stage == 'pr'`), skip Stage 5 and go straight to `stages/06_pr.md`.
+
 Run up to 3 audit rounds:
 
 1. Dispatch a **fresh** `relate-code-auditor` in `FT` (foreground) with **ONLY this exact 1-line handle prompt (≤ 350 chars — append NOTHING else; the auditor reads `feature.cypher` live itself)**:

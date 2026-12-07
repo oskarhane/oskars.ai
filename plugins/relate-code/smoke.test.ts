@@ -144,6 +144,22 @@ test("main skill is a thin ICM L1 router pointing to all 7 L2 stage contracts", 
     assert.ok(main.content.includes(p), `references ${p}`)
     assert.ok(readFileSync(p, "utf8").includes("Do NOT load:"), `${agent}.md carries Do NOT load guardrail`)
   }
+  assert.ok(
+    readFileSync(join(root, "stages", "04_execute.md"), "utf8").includes("mode:single-task"),
+    "Stage 4 collapses 1-task review+audit into a single combined pass",
+  )
+  assert.ok(
+    readFileSync(join(root, "agents", "relate-code-auditor.md"), "utf8").includes("mode:single-task"),
+    "auditor supports mode:single-task combined pass",
+  )
+  assert.ok(
+    readFileSync(join(root, "agents", "relate-code-reviewer.md"), "utf8").includes("NEVER fail"),
+    "reviewer enforces strict fail bar against unrequested scope/ceremony",
+  )
+  assert.ok(
+    readFileSync(join(root, "agents", "relate-code-implementer.md"), "utf8").includes("ZERO narrative code comments"),
+    "implementer carries explicit zero-narrative-comment bar",
+  )
 })
 
 test("resume, fleet, and distill skills wire stage contracts and helpers cleanly", () => {

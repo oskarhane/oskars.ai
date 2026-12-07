@@ -6,14 +6,14 @@ One job: run the task DAG concurrently in isolated worktrees using adaptive revi
 - Working: routing rows from `<plugin>/cypher/dispatch.cypher`, one-line agent replies, JSON output from `<plugin>/scripts/orch.py`
 - Reference: none needed (inline prompts below)
 
-**Do NOT load:** task diffs, `<INBOX>/<slug>.json` contents, `agents/relate-code-implementer.md`, `agents/relate-code-reviewer.md`, or Stages 00–03/05–06.
+**Do NOT load:** task diffs, `<INBOX>/<slug>.json` contents, `agents/relate-code-implementer.md`, `agents/relate-code-reviewer.md`, `agents/relate-code-auditor.md`, or Stages 00–03/05–06.
 
 ## Process
 Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` returns no rows and zero subagents are in flight:
 
 1. **CLAIM**: run `<plugin>/cypher/dispatch.cypher` (buffered-stdin retry on exit `5`).
 2. **DISPATCH (parallel, warm retries, STRICT 1-LINE PROMPTS)**:
-   - **Single-task shortcut**: if there is only **1** task in the graph (zero concurrent siblings), run it directly in `FT` (already an isolated git worktree; pass `--no-merge` to `land-and-record`) to avoid compiling a duplicate `target/`/`node_modules`.
+   - **Single-task shortcut**: if there is only **1** task in the entire graph (zero concurrent siblings), run it directly in `FT` (already an isolated git worktree; pass `--no-merge` to `land-and-record`) to avoid compiling a duplicate `target/`/`node_modules`.
    - Else create/reuse worktrees for all claimed file-touching tasks (`code|test|harness|chore`) in one call:
      ```bash
      python3 "<plugin>/scripts/orch.py" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...
@@ -27,9 +27,15 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
        Keep the returned subagent handle (`sessionID` / agent resume ID).
      - **Warm retry** (`retry` policy with live handle, **only after Step 4 recorded the failed attempt**): resume that handle with ONLY the failed criteria (`Retry <task-slug>. Fix these failed criteria, re-run checks, rewrite <INBOX>/<task-slug>.json, reply done <task-slug>:\n- <criterion>`).
    - Stay context-blind while subagents run — end the turn and wait for completions.
-3. **ADAPTIVE REVIEW** on implementer reply:
+3. **ADAPTIVE REVIEW (or Combined Review+Audit on 1-task features)**:
    - `failed <slug>: <reason>` or missing `<INBOX>/<slug>.json` → verdict `fail`.
-   - `done <slug>` (or `done <slug> [uncertain]`): promote to `deep` on retry (`attempt > 1`), `[uncertain]`, or prior merge conflict; else use `review_tier`:
+   - **1-task combined Review+Audit**: when the feature graph has **only 1 task total** (no multi-task merge seams), do NOT run `relate-code-reviewer` followed by a duplicate Stage 5 auditor on the identical commit. Instead dispatch **one** fresh `relate-code-auditor` in combined mode with **ONLY this exact 1-line prompt (≤ 350 chars — append NOTHING)**:
+     ```text
+     relate-code audit `<feature-slug>` [mode:single-task task:<task-slug>]. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/relate-code-auditor.md.
+     ```
+     - On `<task-slug>: VERDICT: pass` AND `AUDIT_VERDICT: pass`: run Step 4 (`land-and-record --no-merge`); if recorded `verdict == "pass"`, immediately run `<plugin>/cypher/record-audit.cypher` (`next_stage: "pr"`) and **jump directly to `stages/06_pr.md`** (skipping Stage 5!).
+     - On fail: run Step 4 (`verdict: fail`, `next_status` per `failure_policy`) and warm-retry the implementer with ONLY the `[fail]`/`BLOCKER:` lines.
+   - **Multi-task (2+ tasks)** on `done <slug>` (or `done <slug> [uncertain]`): promote to `deep` on retry (`attempt > 1`), `[uncertain]`, or prior merge conflict; else use `review_tier`:
      - **`auto`**: run `python3 "<plugin>/scripts/orch.py" auto-gate "$VAULT" "$INBOX" "$BRANCH" <slug> [worktree]`. `ok: true` → `pass` (zero LLM cost). `ok: false` only for `out-of-scope change:` → promote to `targeted`; missing/invalid output → `fail`.
      - **`targeted` / `deep`**: dispatch a **fresh** `relate-code-reviewer` in background (batch up to 4 `targeted` tasks; run `deep` alone) with **ONLY this exact 1-line prompt per task (append NOTHING else)**:
        ```text
@@ -47,10 +53,11 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
 6. Re-run `dispatch.cypher` immediately after every record or mutation.
 7. **Exit**: when frontier is empty and nothing is in flight, run `<plugin>/cypher/attention.cypher` (`--read-only=live`):
    - Any `failed` task → update `Feature` via `<plugin>/cypher/set-feature.cypher` (`status: 'escalated'`, preserving `stage: 'execute'`) and report to user.
+   - Else if combined 1-task Review+Audit already passed and set `stage = 'pr'` → go straight to `stages/06_pr.md`.
    - Else read `pr_number` from `feature.cypher`: if set → `set-feature.cypher` (`stage: 'pr'`) and return to `stages/06_pr.md`; else `set-feature.cypher` (`stage: 'audit'`) and auto-advance to `stages/05_audit.md`.
 
 ## Outputs
-- All tasks `completed` or `cancelled`, passing code merged into `FT`, every attempt recorded as `TaskRun`.
+- All tasks `completed` or `cancelled`, passing code merged into `FT`, every attempt recorded as `TaskRun` (plus passing `Audit` on 1-task features).
 
 ## Check
 `<plugin>/cypher/attention.cypher` returns 0 rows.

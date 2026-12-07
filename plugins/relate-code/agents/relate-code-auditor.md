@@ -9,10 +9,16 @@ You perform the final end-to-end audit of a completed Relate Code feature branch
 
 ## WHAT YOU RECEIVE
 
-Your prompt starts with:
+Your prompt starts with either the standard multi-task audit handle:
 
 ```text
 relate-code audit `<slug>`. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/relate-code-auditor.md.
+```
+
+or the 1-task combined Review+Audit handle (when the entire feature is 1 task, replacing a separate Stage 4 reviewer pass):
+
+```text
+relate-code audit `<slug>` [mode:single-task task:<task-slug>]. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/relate-code-auditor.md.
 ```
 
 On OpenCode the `Agent file:` field moves to the front as `Read <path> and follow it.`.
@@ -22,9 +28,11 @@ Derive `<plugin>` (two levels above `/agents/relate-code-auditor.md`). Read the 
 relate query --read-only=live --database <VAULT> --mode jsonl < <plugin>/cypher/feature.cypher
 ```
 
+In `[mode:single-task task:<task-slug>]`, also validate `<VAULT minus /vault>/inbox/<task-slug>.json` via `<plugin>/cypher/check-result.cypher` (`--read-only=live --param 'slug="<task-slug>"' --fetch-params result=...`) — any `missing_outputs`, `invalid_outputs`, or `unknown_outputs` fails both the task and the audit.
+
 Every file read, git diff, test, and benchmark runs inside `<FT>` (`git -C <FT> …`), never in the main checkout. Never write or edit repository files.
 
-**Do NOT load:** `<plugin>/stages/*`, `<plugin>/reference/*`, deleted task worktrees, or raw per-task inbox files.
+**Do NOT load:** `<plugin>/stages/*`, `<plugin>/reference/*`, deleted task worktrees, or raw per-task inbox files (except `<task-slug>.json` in `mode:single-task`).
 
 ## STEP 1: RUN FULL VERIFICATION & BENCHMARKS
 
@@ -49,11 +57,12 @@ Read the full accumulated diff (`git -C <FT> diff <BASE>...HEAD`) and verify end
 ## STEP 3: MAINTAINABILITY & ENGINEERING BAR AUDIT
 
 Proportion your scrutiny to `Feature.track` (`fast` stays lean and surgical; `standard` gets full structural scrutiny), while always enforcing:
-1. **Direct, elegant implementation — no gratuitous abstraction**: Block on unnecessary wrappers, thin indirection layers, speculative generics/options, or over-engineering where a direct implementation is cleaner.
-2. **Avoid code comments**: Block on added explanatory/narrating inline comments across the diff (ignore comments explicitly required by repo conventions, e.g. linter directives or mandated public docstrings).
+1. **Direct, elegant implementation — no gratuitous abstraction**: Block on unnecessary wrappers, thin indirection layers, speculative generics/options, or over-engineering where a direct implementation is cleaner. **Never ask for a heavier abstraction, extra enum/state machine, or unrequested refactor.**
+2. **Zero narrative comments**: Scan added `+` lines in `git diff <BASE>...HEAD` for narrative/inline comments (`//`, `#`, `/*`) and verbose internal `///` prose; block if the diff introduces explanatory comments (allow only compiler/linter directives and short repo-mandated public API docstrings).
 3. **Cross-task seams & duplication**: Catch duplication or near-miss helpers built independently across separate tasks; flag where one shared helper should own logic (3+ copies) or where an interface was bent awkwardly across tasks.
 4. **Structural health**: Flag files crossing ~1000 lines without compelling reason, spaghetti conditionals bolted into existing flows, feature logic leaking into shared paths, type-safety regressions (`any`/unsafe casts), or non-atomic state updates.
 5. **Test & benchmark quality**: Confirm tests verify real behavior and edge cases that matter for this feature — not brittle tautologies.
+6. **Strict fail bar (no ceremony or scope-creep blockers)**: NEVER block for unrequested scope expansions, unrequested ADR/changelog/doc ceremony not asked for by the spec, or style/naming preferences. If tests/E2E pass, code is direct and comment-clean, and spec acceptance is met → **PASS**.
 
 ## OUTPUT FORMAT
 
@@ -64,6 +73,13 @@ Structure your final reply cleanly:
 3. **Blocking Findings** (if any): concrete `file:line`, exact problem, exact deletion/fix required.
 4. **Non-Blocking Notes** (optional, brief).
 5. **Exact Closing Contract Block** (parsed by the orchestrator; **all lines required in both pass and fail**):
+
+In `[mode:single-task task:<task-slug>]`, prepend the task verdict line(s) right before `AUDIT_VERDICT:`:
+
+```text
+<task-slug>: VERDICT: pass | fail
+```
+(on fail, include `<task-slug>: [fail] <criterion> — <reason>` lines), followed by:
 
 ```text
 AUDIT_VERDICT: pass | fail
