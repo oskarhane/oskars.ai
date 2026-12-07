@@ -65,7 +65,7 @@ Entry command: `/relate-code <prompt | Linear URL/ID | issue URL | file path>`. 
   - `auto`: deterministic checks + clean scope pass → merge & record immediately.
   - `targeted`: fast background/batched `relate-code-reviewer` for tasks integrating into existing codebase.
   - `deep`: dedicated background reviewer + expanded checks on retries, merge conflicts, or `[uncertain]` reply.
-- **Live Agent Message Board**: Agents read live via `--read-only=live` and post terse (`≤280` chars) `gotcha | workaround | conflict | cache | script` messages via fast direct writes with bounded retry on exit `5` (`storage locked`).
+- **Live Agent Message Board**: Agents read live via `--read-only=live` and post terse (`≤400` chars) `gotcha | workaround | conflict | cache | script` messages via fast direct writes with bounded retry on exit `5` (`storage locked`).
 - **Code Mode**: Triggered at **3+ steps** or **token-heavy** operations. Agents write atomic executable scripts into `<feature-dir>/scripts/`, register a `Script` node, and post a `script` message on the board.
 - **Telemetry**: Orchestrator records canonical `TaskRun` telemetry (`model_used`, `harness_used`, `started_at`, `completed_at`, `duration_ms`, `tokens_in`, `tokens_out`) in `record.cypher`, with atomic merge rollback on record failure.
 - When frontier drains: if `Feature.pr_number` is set (CI remediation), return to Stage 6; else auto-advance to Stage 5.

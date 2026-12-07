@@ -620,7 +620,9 @@ def cmd_save_tasks(args):
 def cmd_post_msg(args):
     if len(args) < 5:
         raise RuntimeError("usage: orch.py post-msg <VAULT> <category> <scope> <author> <text>")
-    vault, category, scope, author, text = args[0], args[1], args[2], args[3], " ".join(args[4:])
+    vault, category, scope, author, text = args[0], args[1], args[2], args[3], " ".join(args[4:]).strip()
+    if len(text) > 400:
+        raise RuntimeError(f"message text is {len(text)} chars (max 400); tighten instead of truncating")
     sql = (CYPHER_DIR / "board-post.cypher").read_text(encoding="utf-8")
     rc, _, err, rows = run_relate(
         vault,

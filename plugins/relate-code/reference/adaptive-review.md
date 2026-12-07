@@ -44,7 +44,7 @@ Run in the task worktree before finishing:
 1. Write a clean, self-contained, idempotent script atomically: write to `<feature-dir>/scripts/<kebab-name>.tmp.$$`, run `chmod +x` on the temp file, then `mv` it to `<feature-dir>/scripts/<kebab-name>` (never overwrite a live script in place).
    - No interactive prompts; shell scripts must start with `set -euo pipefail`; exit non-zero on failure; emit compact structured/filtered output.
 2. Register it in the vault with `cypher/script-register.cypher` (fast write with retry).
-3. Announce it on the Agent Message Board (`cypher/board-post.cypher`, category `script`, ≤280 chars) with its exact invocation.
+3. Announce it on the Agent Message Board (`cypher/board-post.cypher`, category `script`, ≤400 chars) with its exact invocation.
 4. Every agent inspects `script-list.cypher` (or `brief.cypher`'s `scripts`) and the Message Board at start of work and reuses existing scripts instead of repeating multi-step shell sequences.
 
 ## 5. Graph-Scoped Agent Message Board (RLM L0 / L1 / L2)
@@ -53,7 +53,7 @@ Run in the task worktree before finishing:
 - **L1 Index Handle (`other_messages_count`)**: reports how many unresolved out-of-scope board entries exist (~0 token overhead).
 - **L2 Live Pull (`board-read.cypher --read-only=live`)**: agents pull `--param 'filter={"scope":"<prefix>"}'` *only* on unexpected error, conflict, or retry when `other_messages_count > 0`.
 - **Supersession (`board-resolve.cypher`)**: when a task fixes a posted `gotcha`/`conflict`, it marks the message `resolved: true` so downstream tasks never pay tokens on stale warnings.
-- **High-signal only** (`≤280` chars, max 5 messages per task):
+- **High-signal only** (`≤400` chars — rejected if longer rather than silently truncated; max 5 messages per task):
   - `gotcha` — unexpected repo behavior, broken assumption, flaky test, env trap
   - `workaround` — concrete command/pattern that unblocked an issue
   - `conflict` — file overlap, shared interface clash, lock contention

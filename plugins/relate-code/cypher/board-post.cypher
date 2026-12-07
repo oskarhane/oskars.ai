@@ -1,9 +1,9 @@
 WITH $msg AS m
 WHERE m.category IN ['gotcha', 'workaround', 'conflict', 'cache', 'script']
-  AND m.text IS :: STRING NOT NULL AND trim(m.text) <> ''
+  AND m.text IS :: STRING NOT NULL AND trim(m.text) <> '' AND size(trim(m.text)) <= 400
   AND m.author_task IS :: STRING NOT NULL AND trim(m.author_task) <> ''
 WITH m,
-     left(trim(m.text), 280) AS body,
+     trim(m.text) AS body,
      trim(m.author_task) AS author,
      CASE WHEN m.scope IS :: STRING NOT NULL AND trim(m.scope) <> '' THEN trim(m.scope) ELSE 'global' END AS scope
 WITH m, body, author, scope,

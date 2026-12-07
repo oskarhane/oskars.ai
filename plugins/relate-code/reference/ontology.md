@@ -152,7 +152,7 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `scope` (string, non-blank: `'global'` or repo path prefix such as `'src/csv'`)
 - `resolved` (boolean, default `false`; resolved entries drop out of downstream L0 briefs)
 - `resolved_by` (string, optional: task slug or `'orchestrator'`)
-- `text` (string, non-blank, ≤280 chars)
+- `text` (string, non-blank, ≤400 chars; messages >400 chars are rejected rather than truncated mid-identifier)
 - `author_task` (string, task slug or `orchestrator`)
 - `at` (string, UTC ISO-8601)
 

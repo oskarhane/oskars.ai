@@ -124,8 +124,8 @@ UNION ALL
   MATCH (r:TaskRun) WITH r, COUNT { (:Task)-[:HAS_RUN]->(r) } AS c WHERE c <> 1
   RETURN 'taskrun-owner' AS check, r.name + ' has ' + toString(c) + ' owners, want 1' AS detail
 UNION ALL
-  MATCH (m:Message) WHERE NOT m.category IN ['gotcha', 'workaround', 'conflict', 'cache', 'script'] OR trim(m.scope) = '' OR trim(m.text) = '' OR size(m.text) > 280
-  RETURN 'bad-message' AS check, m.name + ': invalid category, blank scope, or text (>280 chars or blank)' AS detail
+  MATCH (m:Message) WHERE NOT m.category IN ['gotcha', 'workaround', 'conflict', 'cache', 'script'] OR trim(m.scope) = '' OR trim(m.text) = '' OR size(m.text) > 400
+  RETURN 'bad-message' AS check, m.name + ': invalid category, blank scope, or text (>400 chars or blank)' AS detail
 UNION ALL
   MATCH (s:Script) WHERE NOT s.name =~ '^[a-z0-9][a-z0-9._-]*$' OR trim(s.path) = '' OR trim(s.purpose) = '' OR size(s.purpose) > 160 OR trim(s.usage) = '' OR size(s.usage) > 240
   RETURN 'bad-script' AS check, coalesce(s.name, '?') + ': invalid Script fields or length' AS detail

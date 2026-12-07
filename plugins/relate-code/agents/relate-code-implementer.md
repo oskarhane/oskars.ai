@@ -70,7 +70,7 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
    - **Do NOT** run slow full-repo integration/e2e suites here unless `acceptance` explicitly requires it or you have real uncertainty (if uncertain, add `[uncertain]` to your final reply line so the orchestrator escalates to `deep` review).
    - Keep a short list of commands run in `checks_run`.
 7. **Post or resolve high-signal Message Board updates (optional, terse).**
-   - Only post when you discovered a genuine `gotcha`, `workaround`, `conflict`, `cache`, or `script` that helps siblings/downstream tasks (set `scope` to a repo path prefix like `"src/csv"` whenever local, or `"global"` for repo-wide env/setup/scripts; ≤280 chars, max 5 messages per task; no status chatter):
+   - Only post when you discovered a genuine `gotcha`, `workaround`, `conflict`, `cache`, or `script` that helps siblings/downstream tasks (set `scope` to a repo path prefix like `"src/csv"` whenever local, or `"global"` for repo-wide env/setup/scripts; ≤400 chars — keep terse so it is never rejected; max 5 messages per task; no status chatter):
      ```bash
      python3 <plugin>/scripts/orch.py post-msg <VAULT> <category> <scope> <slug> "<terse text>"
      ```

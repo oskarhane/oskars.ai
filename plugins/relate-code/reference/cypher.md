@@ -72,7 +72,7 @@ relate_write() {
 | `cypher/status.cypher` | `--read-only=live` | Per-wave task state + rolled-up `TaskRun` telemetry & history |
 | `cypher/attention.cypher` | `--read-only=live` | `failed`, `in_progress`, and genuinely `blocked-by-failed` tasks |
 | `cypher/feature.cypher` | `--read-only=live` | Full traceability bundle: Feature, Input, Design, FeatureSpec, Acceptance, Decisions, Audits |
-| `cypher/board-post.cypher` | fast write (any) | Post terse scoped `Message` (≤280 chars, deduplicated, ≤5 per task) |
+| `cypher/board-post.cypher` | fast write (any) | Post terse scoped `Message` (≤400 chars, deduplicated, ≤5 per task; rejects >400 rather than truncating) |
 | `cypher/board-resolve.cypher` | fast write (any) | Mark a `Message` resolved so stale gotchas/conflicts stop appearing in briefs |
 | `cypher/board-read.cypher` | `--read-only=live` | Read live board posts via `$filter` (`{since?, scope?, include_resolved?}`) |
 | `cypher/script-register.cypher` | fast write (any) | Register Code Mode `Script` node |

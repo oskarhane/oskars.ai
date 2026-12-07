@@ -721,6 +721,10 @@ test("orch.py JSON stage writers (init-feature -> save-design -> save-spec -> sa
 
     const posted = runOrch(["post-msg", vault, "gotcha", "src/a.ts", "step-one", "Watch out; semicolons & quotes work!"])
     assert.equal(posted.id, "m-step-one-1")
+    const tooLong = spawnSync("python3", [orchPath, "post-msg", vault, "gotcha", "src/a.ts", "step-one", "x".repeat(401)], {
+      encoding: "utf8",
+    })
+    assert.notEqual(tooLong.status, 0, "orch.py post-msg rejects >400 chars instead of silently truncating")
     const resolved = runOrch(["resolve-msg", vault, posted.id, "step-two"])
     assert.equal(resolved.resolved, true)
   } finally {
