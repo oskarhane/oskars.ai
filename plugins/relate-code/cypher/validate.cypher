@@ -86,6 +86,9 @@ UNION ALL
   MATCH (n:Task) WHERE EXISTS { (n)-[:DEPENDS_ON*]->(n) }
   RETURN 'cycle' AS check, n.name + ': DEPENDS_ON cycle' AS detail
 UNION ALL
+  MATCH (n:Task {type: 'chore'}) WHERE n.status <> 'cancelled' AND NOT EXISTS { ()-[:DEPENDS_ON]->(n) }
+  RETURN 'orphan-chore' AS check, n.name + ': chore is not depended on by any task (fold into code task or Stage 6)' AS detail
+UNION ALL
   MATCH (n:Task) WHERE NOT EXISTS { (n)-[:OUTPUT]->(:Field) }
   RETURN 'no-output' AS check, n.name + ': declares no OUTPUT field' AS detail
 UNION ALL

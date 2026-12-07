@@ -12,15 +12,15 @@ One job: run the task DAG concurrently in isolated worktrees using adaptive revi
 Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` returns no rows and zero subagents are in flight:
 
 1. **CLAIM**: run `<plugin>/cypher/dispatch.cypher` (buffered-stdin retry on exit `5`).
-2. **DISPATCH (parallel, warm retries)**:
-   - **Fast 1-task shortcut**: if `track == 'fast'` and total task count is `1`, run directly in `FT` (already isolated; pass `--no-merge` to `land-and-record`) to avoid building a duplicate `target/`/`node_modules`.
+2. **DISPATCH (parallel, warm retries, STRICT 1-LINE PROMPTS)**:
+   - **Single-task shortcut**: if there is only **1** task in the graph (zero concurrent siblings), run it directly in `FT` (already an isolated git worktree; pass `--no-merge` to `land-and-record`) to avoid compiling a duplicate `target/`/`node_modules`.
    - Else create/reuse worktrees for all claimed file-touching tasks (`code|test|harness|chore`) in one call:
      ```bash
      python3 "<plugin>/scripts/orch.py" worktrees "$WT" "$BRANCH" <slug1> <slug2> ...
      ```
-     Read-only tasks (`research|decision|verify`) receive `FT` read-only.
+     Read-only tasks (`research|decision`) receive `FT` read-only.
    - Record start time (`started_at`, `START_MS`) and launch all claimed tasks in parallel (`run_in_background: true` / `background: true`):
-     - **Fresh attempt** (attempt 1, `fallback`, or resumed without handle): dispatch `relate-code-implementer` with:
+     - **Fresh attempt** (attempt 1, `fallback`, or resumed without handle): dispatch `relate-code-implementer` with **ONLY this exact 1-line prompt (≤ 350 chars — append NOTHING: no title, acceptance, design, file paths, or code snippets; the agent reads its brief from the vault itself)**:
        ```text
        relate-code task `<task-slug>`. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/relate-code-implementer.md.
        ```
@@ -31,7 +31,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
    - `failed <slug>: <reason>` or missing `<INBOX>/<slug>.json` → verdict `fail`.
    - `done <slug>` (or `done <slug> [uncertain]`): promote to `deep` on retry (`attempt > 1`), `[uncertain]`, or prior merge conflict; else use `review_tier`:
      - **`auto`**: run `python3 "<plugin>/scripts/orch.py" auto-gate "$VAULT" "$INBOX" "$BRANCH" <slug> [worktree]`. `ok: true` → `pass` (zero LLM cost). `ok: false` only for `out-of-scope change:` → promote to `targeted`; missing/invalid output → `fail`.
-     - **`targeted` / `deep`**: dispatch a **fresh** `relate-code-reviewer` in background (batch up to 4 `targeted` tasks; run `deep` alone) with:
+     - **`targeted` / `deep`**: dispatch a **fresh** `relate-code-reviewer` in background (batch up to 4 `targeted` tasks; run `deep` alone) with **ONLY this exact 1-line prompt per task (append NOTHING else)**:
        ```text
        relate-code task `<task-slug>` [tier:<targeted|deep>]. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/relate-code-reviewer.md.
        ```
@@ -41,7 +41,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
      ```bash
      python3 "<plugin>/scripts/orch.py" land-and-record "$VAULT" "$INBOX" "$FT" "$WT" "$BRANCH" <slug> "<INBOX>/<slug>.verdict.json" [--worktree <worktree>] [--no-merge] [--drop-worktree]
      ```
-     Pass `--no-merge` on fail/read-only/1-task-FT; pass `--drop-worktree` on `fallback` retry. On `stop` with `failed`, claim nothing more and drain in-flight work.
+     Pass `--no-merge` on fail/read-only/single-task-FT; pass `--drop-worktree` on `fallback` retry. On `stop` with `failed`, claim nothing more and drain in-flight work.
 5. **DYNAMIC GRAPH MUTATION (atomic)**:
    - If a completed `research` task or `CONTRADICTS` finding requires new/cancelled tasks or a superseding `Decision`, execute the full mutation in one Cypher statement (linking `GOVERNS` on mid-run decisions) and validate via `<plugin>/cypher/validate.cypher`. Prompt the user only if a user-locked destination/scope must change.
 6. Re-run `dispatch.cypher` immediately after every record or mutation.

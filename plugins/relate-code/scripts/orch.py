@@ -326,10 +326,19 @@ def cmd_init_feature(args):
     print(json.dumps(rows[0]))
 
 
+def check_json_budget(path, max_bytes, label):
+    size = Path(path).stat().st_size
+    if size > max_bytes:
+        raise RuntimeError(
+            f"{label} is {size} bytes (max {max_bytes}); keep fields terse bullets instead of prose"
+        )
+
+
 def cmd_save_design(args):
     if len(args) < 2:
         raise RuntimeError("usage: orch.py save-design <VAULT> <design-json-file>")
     vault = Path(args[0])
+    check_json_budget(args[1], 5000, "design.json")
     data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
     now = data.get("created_at") or utc_now()
 
@@ -402,6 +411,7 @@ def cmd_save_spec(args):
     if len(args) < 2:
         raise RuntimeError("usage: orch.py save-spec <VAULT> <spec-json-file>")
     vault = Path(args[0])
+    check_json_budget(args[1], 5000, "spec.json")
     data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
     now = data.get("created_at") or utc_now()
 
@@ -494,9 +504,16 @@ def cmd_save_tasks(args):
     if len(args) < 2:
         raise RuntimeError("usage: orch.py save-tasks <VAULT> <tasks-json-file>")
     vault = Path(args[0])
+    check_json_budget(args[1], 8000, "tasks.json")
     data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
     raw_tasks = data.get("tasks") or []
     next_stage = data.get("next_stage", "execute")
+
+    for t in raw_tasks:
+        if t.get("type") == "verify" and not t.get("allow_verify"):
+            raise RuntimeError(
+                f"redundant verify task '{t.get('name')}': Stage 5 Audit already runs full verification once; remove it"
+            )
 
     tasks = []
     from_edges = []
@@ -617,6 +634,72 @@ def cmd_save_tasks(args):
         sys.exit(2)
 
 
+def cmd_save_fast(args):
+    if len(args) < 2:
+        raise RuntimeError("usage: orch.py save-fast <VAULT> <fast-json-file>")
+    vault = Path(args[0])
+    check_json_budget(args[1], 5000, "fast.json")
+    data = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+    raw_tasks = data.get("tasks") or []
+    if len(raw_tasks) == 0 or len(raw_tasks) > 2:
+        raise RuntimeError(f"fast track expects 1-2 tasks, got {len(raw_tasks)}")
+    for t in raw_tasks:
+        if t.get("type") == "verify" and not t.get("allow_verify"):
+            raise RuntimeError(
+                f"redundant verify task '{t.get('name')}': Stage 5 Audit already runs full verification once; remove it"
+            )
+
+    tmp_dir = vault.parent
+    design_file = tmp_dir / ".fast-design.json"
+    spec_file = tmp_dir / ".fast-spec.json"
+    tasks_file = tmp_dir / ".fast-tasks.json"
+    try:
+        design_file.write_text(
+            json.dumps(
+                {
+                    "destination": data["destination"],
+                    "priorities": data.get("priorities") or ["correctness"],
+                    "architecture": data.get("architecture", ""),
+                    "constraints": data.get("constraints", ""),
+                    "findings": data.get("findings", ""),
+                    "decisions": data.get("decisions") or [],
+                    "next_stage": "spec",
+                }
+            ),
+            encoding="utf-8",
+        )
+        spec_file.write_text(
+            json.dumps(
+                {
+                    "title": data.get("title") or data["destination"],
+                    "in_scope": data.get("in_scope") or [data["destination"]],
+                    "out_of_scope": data.get("out_of_scope") or [],
+                    "integration_plan": data.get("integration_plan", ""),
+                    "technologies": data.get("technologies") or [],
+                    "test_strategy": data.get("test_strategy", ""),
+                    "benchmark_strategy": data.get("benchmark_strategy", ""),
+                    "acceptance": data.get("acceptance") or [],
+                    "next_stage": "extract",
+                }
+            ),
+            encoding="utf-8",
+        )
+        tasks_file.write_text(json.dumps({"tasks": raw_tasks, "next_stage": "execute"}), encoding="utf-8")
+
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cmd_save_design([str(vault), str(design_file)])
+            cmd_save_spec([str(vault), str(spec_file)])
+        cmd_save_tasks([str(vault), str(tasks_file)])
+    finally:
+        for f in (design_file, spec_file, tasks_file):
+            if f.exists():
+                f.unlink()
+
+
 def cmd_post_msg(args):
     durable = False
     rest = []
@@ -655,11 +738,12 @@ def cmd_resolve_msg(args):
 def main():
     if len(sys.argv) < 2:
         raise RuntimeError(
-            "usage: orch.py <init-feature|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
+            "usage: orch.py <init-feature|save-fast|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
         )
     cmd, rest = sys.argv[1], sys.argv[2:]
     dispatch = {
         "init-feature": cmd_init_feature,
+        "save-fast": cmd_save_fast,
         "save-design": cmd_save_design,
         "save-spec": cmd_save_spec,
         "save-tasks": cmd_save_tasks,

@@ -734,3 +734,103 @@ test("orch.py JSON stage writers (init-feature -> save-design -> save-spec -> sa
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test("orch.py save-fast collapses stages 1-3, rejects verify-gates, oversized JSONs, and orphan chores", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
+  const base = mkdtempSync(join(tmpdir(), "relate-code-fast-"))
+  const vault = join(base, "vault")
+
+  const runOrch = (args: string[]) => spawnSync("python3", [orchPath, ...args], { encoding: "utf8" })
+
+  try {
+    const s0 = join(base, "stage0.json")
+    writeFileSync(
+      s0,
+      JSON.stringify({
+        name: "reduce-append-fast",
+        branch: "oskar/reduce-append-fast",
+        base_branch: "main",
+        track: "fast",
+        input: { kind: "prompt", source_ref: "inline", raw_text: "Append in place for reduce()" },
+      }),
+    )
+    assert.equal(runOrch(["init-feature", vault, s0]).status, 0)
+
+    const verifyJson = join(base, "fast-verify.json")
+    writeFileSync(
+      verifyJson,
+      JSON.stringify({
+        destination: "In-place append in reduce().",
+        priorities: ["performance", "correctness"],
+        acceptance: [{ text: "quantifier tests pass", verification_method: "cargo test -p relate-executor" }],
+        tasks: [
+          {
+            name: "verify-gates",
+            title: "Run all gates",
+            type: "verify",
+            acceptance: ["cargo test passes"],
+            test_plan: "cargo test",
+            outputs: [{ key: "ok", shape: "<bool>" }],
+            satisfies: ["a-1"],
+          },
+        ],
+      }),
+    )
+    const verifyRes = runOrch(["save-fast", vault, verifyJson])
+    assert.notEqual(verifyRes.status, 0, "redundant verify task rejected")
+    assert.ok(verifyRes.stderr.includes("redundant verify task"))
+
+    const bigJson = join(base, "fast-big.json")
+    writeFileSync(bigJson, JSON.stringify({ destination: "x".repeat(5200), tasks: [{ name: "a" }] }))
+    const bigRes = runOrch(["save-fast", vault, bigJson])
+    assert.notEqual(bigRes.status, 0, "oversized fast.json rejected")
+    assert.ok(bigRes.stderr.includes("max 5000"))
+
+    const fastJson = join(base, "fast.json")
+    writeFileSync(
+      fastJson,
+      JSON.stringify({
+        destination: "Append in place for reduce() list accumulators.",
+        priorities: ["performance", "correctness"],
+        architecture: "Mutate owned accumulator Vec in place in quantifier.rs.",
+        acceptance: [{ text: "quantifier unit tests pass", verification_method: "cargo test -p relate-executor quantifier" }],
+        tasks: [
+          {
+            name: "reduce-append-in-place",
+            title: "Implement in-place append in reduce() with unit tests",
+            type: "code",
+            acceptance: ["cargo test -p relate-executor quantifier exits 0"],
+            test_plan: "Run quantifier unit tests.",
+            model_hint: "medium",
+            review_tier: "targeted",
+            paths: ["relate/relate-executor/src/eval/quantifier.rs"],
+            outputs: [{ key: "changed_files", shape: "<list of paths>" }],
+            satisfies: ["a-1"],
+          },
+        ],
+      }),
+    )
+    const okRes = runOrch(["save-fast", vault, fastJson])
+    assert.equal(okRes.status, 0, okRes.stderr)
+    const out = JSON.parse(okRes.stdout.trim())
+    assert.equal(out.created, 1)
+    assert.deepEqual(out.violations, [])
+
+    const choreErr = runRelate(vault, {
+      stdin: `CREATE (c:Task {
+        name: 'standalone-changelog', title: 'Add changelog fragment', type: 'chore',
+        status: 'pending', acceptance: ['.changes file added'], test_plan: 'check file',
+        model_hint: 'cheap', review_tier: 'auto', failure_policy: 'retry', origin: 'planned'
+      })
+      CREATE (c)-[:OUTPUT]->(:Field {name: 'standalone-changelog.out.file', key: 'file', shape: '<path>'});`,
+    })
+    assert.equal(choreErr.status, 0, choreErr.stderr)
+    const val = runRelate(vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
+    assert.ok(
+      val.rows.some((r) => r.check === "orphan-chore"),
+      `expected orphan-chore violation in ${JSON.stringify(val.rows)}`,
+    )
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})

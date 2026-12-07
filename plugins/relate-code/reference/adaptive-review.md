@@ -6,8 +6,8 @@ Classify every incoming request in Stage 0 before spawning subagents:
 
 | Track | When to use | Behavior |
 | --- | --- | --- |
-| `fast` | Small/focused change (1–3 files, clear single module) OR sharp complete spec with clear destination | Skip research fan-out; skip user prompts if unambiguous; write compact `Design` + `FeatureSpec` in one transaction; extract minimal tasks (1 task if one context cleanly owns it); mostly `auto` review; lean audit; green draft PR |
-| `standard` | Multi-module feature, codebase integration, performance/memory critical, or underspecified input | Parallel read-only codebase research; front-loaded batched Q&A only on real gaps or unstated priorities; full `FeatureSpec` + dedicated test/benchmark `Harness` tasks when priorities warrant; parallel worktrees; adaptive review (`auto` for leaf, `targeted` for integration); full audit + benchmarks; green draft PR |
+| `fast` **(default)** | Well-specified change fitting in **≤ 5 files** or one coherent implementation context (including its unit tests) — **even if it modifies existing modules or is a performance fix** | Skip research subagents; read 1–5 files directly in `FT`; write **one compact `fast.json` (≤ 3 KB)** via `orch.py save-fast` (usually 1 `code` task including its unit tests); run directly in `FT` (no duplicate worktree/build); `targeted` review if modifying existing modules else `auto`; scoped Stage 5 audit; green draft PR |
+| `standard` | **Only** when 2+ independent subsystems can genuinely run in parallel (real fan-out) OR the destination/architecture is genuinely ambiguous/underspecified | 1–2 parallel read-only researchers (≤5-line prompts); front-loaded batched Q&A only on real gaps; terse `design.json` / `spec.json` / `tasks.json`; largest coherent tasks (zero `verify-gates`, zero unrequested ADR/changelog/doc-sweep tasks); parallel worktrees; adaptive review; full audit + benchmarks; green draft PR |
 
 Even on `fast`, **always work in an isolated git worktree** and persist vault artifacts so audit and PR have full traceability.
 

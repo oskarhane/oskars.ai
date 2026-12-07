@@ -27,7 +27,7 @@ You are running under OpenCode, not Claude Code. Apply these mappings to the ins
   - \`relate-code-implementer\`: \`${join(root, "agents", "relate-code-implementer.md")}\`
   - \`relate-code-reviewer\`: \`${join(root, "agents", "relate-code-reviewer.md")}\`
   - \`relate-code-auditor\`: \`${join(root, "agents", "relate-code-auditor.md")}\`
-  Never paste agent file contents into prompts; each subagent reads its agent file directly.
+  Never paste agent file contents, design prose, acceptance criteria, or file diffs into subagent prompts — send ONLY the exact 1-line dispatch handle (<= 350 chars); each subagent reads its agent file and vault brief directly.
 - \`$ARGUMENTS\` refers to the arguments this skill was invoked with.
 - Worktrees: always work in an isolated git worktree; follow the harness worktree convention if one is configured, while keeping \`vault/\`, \`scripts/\`, and \`inbox/\` under \`<git-common-dir>/relate-code/<slug>/\`.
 - Stage 6 CI watching under OpenChamber: prefer native \`tools.openchamber({ action: "wait.start", parameters: { source: "pr", args: { url: "<pr_url>" } } })\` over a long-lived background \`gh pr checks --watch\` shell, which can exit prematurely before checks register or complete.

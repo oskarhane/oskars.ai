@@ -11,7 +11,7 @@ One job: dispatch a fresh end-to-end auditor in `FT` (handle-only), record the `
 ## Process
 Run up to 3 audit rounds:
 
-1. Dispatch a **fresh** `relate-code-auditor` in `FT` (foreground) with **only the one-line handle prompt** (auditor reads `feature.cypher` live itself):
+1. Dispatch a **fresh** `relate-code-auditor` in `FT` (foreground) with **ONLY this exact 1-line handle prompt (≤ 350 chars — append NOTHING else; the auditor reads `feature.cypher` live itself)**:
    ```text
    relate-code audit `<slug>`. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/relate-code-auditor.md.
    ```

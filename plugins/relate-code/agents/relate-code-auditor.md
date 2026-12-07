@@ -29,9 +29,9 @@ Every file read, git diff, test, and benchmark runs inside `<FT>` (`git -C <FT> 
 ## STEP 1: RUN FULL VERIFICATION & BENCHMARKS
 
 1. Check `<SCRIPTS>` via `<plugin>/cypher/script-list.cypher` (`--read-only=live --mode jsonl`) for any reusable test/benchmark scripts created during the run.
-2. Run the repo's full verification in `<FT>` (run commands in the foreground with a generous timeout rather than background shells so the orchestrator isn't woken with interim messages; never pipe test suites through `| tail` or `| head` — it hides exit codes and discards earlier target summaries):
-   - Full test suite
+2. Run the repo's verification in `<FT>` (run commands in the foreground with a generous timeout rather than background shells so the orchestrator isn't woken with interim messages; never pipe test suites through `| tail` or `| head` — it hides exit codes and discards earlier target summaries):
    - Typecheck and lint (where defined)
+   - **Proportional suite scope**: on `fast` track touching 1 crate/package (no shared core/public-API blast radius), run lint/typecheck + that crate's unit tests + feature integration tests + E2E/benchmark rather than unrelated sibling packages; on `standard` track (or shared core changes), run the full repo test suite.
    - **Round 2+ re-audit shortcut**: if a prior `Audit` in `feature.cypher` already recorded `tests_passed: true` and remediation only touched tests, docs, or isolated modules, verify every prior blocker is resolved and run lint/typecheck + tests for the remediation-touched modules (re-running benchmarks/E2E only if production code changed) instead of repeating an unchanged full workspace suite.
 3. Run every feature-specific **test harness and benchmark** defined in `FeatureSpec.test_strategy`, `FeatureSpec.benchmark_strategy`, or `harness` tasks.
 4. **Run the feature end-to-end as a user would** (whenever the feature exposes a runnable surface — CLI command, API/HTTP endpoint, web/UI flow, script, plugin entry, or public library call): actually invoke/exercise the real built feature in `<FT>` (never relying solely on mocked unit tests), checking both happy path and key error/edge cases, and capture the exact commands/steps and observed output. Clean up any temporary processes or files you spawn.
