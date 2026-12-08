@@ -881,13 +881,28 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
       shared_notes: Array<{ text: string }>
     }
     assert.equal(s1.slug, "lean-fix")
-    assert.equal(s1.branch, "relate-code/lean-fix", "falls back to relate-code prefix when no prefixed branches exist")
+    assert.equal(s1.branch, "feat/lean-fix", "falls back to feat prefix when no prefixed branches exist")
     assert.equal(s1.base, "main")
     assert.ok(existsSync(s1.ft), "isolated worktree created")
     assert.ok(existsSync(join(s1.vault, "Feature", "lean-fix.md")), "Markdown vault initialized")
     assert.ok(existsSync(join(s1.vault, "Input", "i-1.md")), "optional Input captured")
     assert.equal(s1.shared_notes.length, 1)
     assert.equal(s1.shared_notes[0].text, "Run unit tests with --lib")
+
+    const taskWtRes = spawnSync("python3", [orchPath, "worktrees", s1.wt, s1.branch, "task-one"], {
+      cwd: repo,
+      encoding: "utf8",
+    })
+    assert.equal(taskWtRes.status, 0, `task worktree must not collide with fallback feature branch ref: ${taskWtRes.stderr}`)
+    const taskWts = JSON.parse(taskWtRes.stdout.trim()) as Array<{ slug: string; branch: string; worktree: string }>
+    assert.equal(taskWts[0].branch, "relate-code/lean-fix/task-one")
+    assert.ok(existsSync(taskWts[0].worktree), "task worktree created cleanly alongside feat/<slug>")
+
+    const badPrefix = spawnSync("python3", [orchPath, "fast-start", "reserved-pref", "--prefix", "relate-code"], {
+      cwd: repo,
+      encoding: "utf8",
+    })
+    assert.notEqual(badPrefix.status, 0, "rejects reserved relate-code prefix to prevent ref collision")
 
     const startAgain = spawnSync("python3", [orchPath, "fast-start", "lean-fix"], { cwd: repo, encoding: "utf8" })
     assert.equal(startAgain.status, 0, startAgain.stderr)
@@ -918,11 +933,11 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     assert.equal(tel.rows[0].harness_used, "opencode")
     assert.equal(tel.rows[0].duration_ms, 12345)
 
-    git(["branch", "feat/one"])
-    git(["branch", "feat/two"])
+    git(["branch", "dev/one"])
+    git(["branch", "dev/two"])
     const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, encoding: "utf8" })
     assert.equal(startDom.status, 0, startDom.stderr)
-    assert.equal(JSON.parse(startDom.stdout.trim()).branch, "feat/dom-prefix", "picks dominant git branch prefix")
+    assert.equal(JSON.parse(startDom.stdout.trim()).branch, "dev/dom-prefix", "picks dominant git branch prefix")
 
     const startExplicit = spawnSync("python3", [orchPath, "fast-start", "custom-pref", "--prefix", "team"], {
       cwd: repo,

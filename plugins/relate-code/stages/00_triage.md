@@ -46,7 +46,7 @@ One job: classify `track` (`fast | standard`). For cohesive `fast` tasks, execut
 
 ### Standard Track (Multi-Subsystem Parallel Work or Ambiguous Design)
 1. Verify `relate --version >= 1.4.0` and `python3 --version >= 3.9`. Fetch/read any URL, issue ID, or file path in `$ARGUMENTS`; derive kebab-case `slug`, `HEADLESS`, `EXTERNAL_ID`, and `BASE`.
-2. Resolve `GC` (`git rev-parse --git-common-dir`), `WT` (`GC/relate-code/<slug>`), `VAULT` (`WT/vault`), `SCRIPTS` (`WT/scripts`), `INBOX` (`WT/inbox`), and isolated worktree `FT` (reuse current worktree if already on `<prefix>/<slug>`, hand off to `/relate-code:resume <slug>` if both worktree and `VAULT` exist, else attach/create `FT` at `WT/tree`).
+2. Resolve `GC` (`git rev-parse --git-common-dir`), `WT` (`GC/relate-code/<slug>`), `VAULT` (`WT/vault`), `SCRIPTS` (`WT/scripts`), `INBOX` (`WT/inbox`), and isolated worktree `FT` (reuse current worktree if already on `<prefix>/<slug>`, hand off to `/relate-code:resume <slug>` if both worktree and `VAULT` exist, else attach/create `FT` at `WT/tree` on `<prefix>/<slug>` where `<prefix>` comes from project/user instructions, else dominant `git branch --list` prefix, fallback `feat` — never `relate-code`, which is reserved for `relate-code/<slug>/<task>` task branches).
 3. Write compact `$WT/stage0.json` (`{name, branch, base_branch, external_id?, track: "standard", input: {kind, source_ref, raw_text}}`), run `orch.py init-feature "$VAULT" "$WT/stage0.json"` + `fleet.py bootstrap-shared "$WT" "$GC"` (seed ≤5 `shared_notes` and register `shared_scripts`; if `Cargo.toml` exists post `CARGO_TARGET_DIR=<FT>/target`), and advance to `stages/01_design.md`.
 
 ## Outputs

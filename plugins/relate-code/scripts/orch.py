@@ -740,7 +740,7 @@ def cmd_resolve_msg(args):
 def detect_branch_prefix():
     rc, out, _ = run_git(["branch", "--list", "--format=%(refname:short)"])
     if rc != 0 or not out:
-        return "relate-code"
+        return "feat"
     counts = Counter()
     for b in out.splitlines():
         b = b.strip()
@@ -748,7 +748,7 @@ def detect_branch_prefix():
             pref = b.split("/", 1)[0]
             if pref and pref != "relate-code":
                 counts[pref] += 1
-    return counts.most_common(1)[0][0] if counts else "relate-code"
+    return counts.most_common(1)[0][0] if counts else "feat"
 
 
 def detect_default_base():
@@ -796,6 +796,8 @@ def cmd_fast_start(args):
     gc = str(Path(gc_raw).resolve())
     base = base or detect_default_base()
     prefix = prefix or detect_branch_prefix()
+    if prefix == "relate-code":
+        raise RuntimeError("branch prefix 'relate-code' is reserved for task worktrees (relate-code/<feature>/<task>); use e.g. --prefix feat")
     branch = f"{prefix}/{slug}"
 
     wt = Path(gc) / "relate-code" / slug
