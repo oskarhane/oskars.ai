@@ -2,9 +2,11 @@
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -735,13 +737,261 @@ def cmd_resolve_msg(args):
     print(json.dumps(rows[0]))
 
 
+def detect_branch_prefix():
+    rc, out, _ = run_git(["branch", "--list", "--format=%(refname:short)"])
+    if rc != 0 or not out:
+        return "relate-code"
+    counts = Counter()
+    for b in out.splitlines():
+        b = b.strip()
+        if "/" in b:
+            pref = b.split("/", 1)[0]
+            if pref and pref != "relate-code":
+                counts[pref] += 1
+    return counts.most_common(1)[0][0] if counts else "relate-code"
+
+
+def detect_default_base():
+    _, cur, _ = run_git(["rev-parse", "--abbrev-ref", "HEAD"])
+    if cur and cur != "HEAD":
+        return cur
+    rc, sym, _ = run_git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+    if rc == 0 and sym:
+        return sym.split("/", 1)[-1]
+    return "main"
+
+
+def cmd_fast_start(args):
+    if not args:
+        raise RuntimeError(
+            "usage: orch.py fast-start <slug> [--base <branch>] [--prefix <prefix>] [--external-id <id>] [--input <text>]"
+        )
+    slug = args[0].strip()
+    if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", slug) or slug in ("tree", "vault", "scripts", "inbox", "_shared"):
+        raise RuntimeError(f"invalid kebab-case slug: {slug!r}")
+    base = None
+    prefix = None
+    external_id = None
+    input_text = None
+    i = 1
+    while i < len(args):
+        if args[i] == "--base" and i + 1 < len(args):
+            base = args[i + 1]
+            i += 2
+        elif args[i] == "--prefix" and i + 1 < len(args):
+            prefix = args[i + 1].strip("/")
+            i += 2
+        elif args[i] == "--external-id" and i + 1 < len(args):
+            external_id = args[i + 1].strip()
+            i += 2
+        elif args[i] == "--input" and i + 1 < len(args):
+            input_text = args[i + 1]
+            i += 2
+        else:
+            i += 1
+
+    rc, gc_raw, err = run_git(["rev-parse", "--git-common-dir"])
+    if rc != 0:
+        raise RuntimeError(f"not a git repo: {err}")
+    gc = str(Path(gc_raw).resolve())
+    base = base or detect_default_base()
+    prefix = prefix or detect_branch_prefix()
+    branch = f"{prefix}/{slug}"
+
+    wt = Path(gc) / "relate-code" / slug
+    ft = wt / "tree"
+    vault = wt / "vault"
+    scripts = wt / "scripts"
+    wt.mkdir(parents=True, exist_ok=True)
+    scripts.mkdir(parents=True, exist_ok=True)
+
+    existing = list_worktrees_by_branch()
+    if branch in existing:
+        ft = Path(existing[branch])
+    else:
+        has_ref = run_git(["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"])[0] == 0
+        add_args = ["worktree", "add", str(ft), branch] if has_ref else ["worktree", "add", str(ft), "-b", branch, base]
+        wrc, _, werr = run_git(add_args)
+        if wrc != 0:
+            raise RuntimeError(f"git worktree add failed: {werr}")
+
+    if not vault.exists():
+        vault.mkdir(parents=True, exist_ok=True)
+        body_props = (CYPHER_DIR / "body-properties.txt").read_text(encoding="utf-8").strip()
+        schema_sql = (CYPHER_DIR / "schema.cypher").read_text(encoding="utf-8")
+        src, _, serr, _ = run_relate(
+            vault,
+            schema_sql,
+            extra_args=["--snapshot-format", "markdown", "--markdown-body-properties", body_props],
+        )
+        if src != 0:
+            raise RuntimeError(f"schema init failed: {serr}")
+        now = utc_now()
+        payload = {
+            "name": slug,
+            "branch": branch,
+            "base_branch": base,
+            "track": "fast",
+            "external_id": external_id,
+            "input_text": input_text,
+            "created_at": now,
+        }
+        sql = """
+        WITH $p AS p
+        CREATE (f:Feature {
+          name: p.name,
+          branch: p.branch,
+          base_branch: p.base_branch,
+          track: p.track,
+          stage: 'execute',
+          status: 'active',
+          created_at: p.created_at
+        })
+        FOREACH (_ IN CASE WHEN p.external_id IS :: STRING NOT NULL AND trim(p.external_id) <> '' THEN [1] ELSE [] END |
+          SET f.external_id = p.external_id)
+        FOREACH (_ IN CASE WHEN p.input_text IS :: STRING NOT NULL AND trim(p.input_text) <> '' THEN [1] ELSE [] END |
+          CREATE (i:Input {
+            name: 'i-1',
+            kind: 'prompt',
+            source_ref: 'inline',
+            raw_text: p.input_text,
+            captured_at: p.created_at
+          })
+          CREATE (f)-[:FROM_INPUT]->(i)
+        )
+        RETURN f.name AS slug;
+        """
+        irc, _, ierr, _ = run_relate(vault, sql, params={"p": payload})
+        if irc != 0:
+            raise RuntimeError(f"fast-start feature create failed: {ierr}")
+
+    shared_notes = []
+    shared_dir = Path(gc) / "relate-code" / "_shared"
+    if shared_dir.exists():
+        fleet_script = PLUGIN_ROOT / "scripts" / "fleet.py"
+        if fleet_script.exists():
+            boot = subprocess.run(
+                [sys.executable, str(fleet_script), "bootstrap-shared", str(wt), gc],
+                text=True,
+                capture_output=True,
+            )
+            if boot.returncode == 0 and boot.stdout.strip():
+                try:
+                    shared_notes = json.loads(boot.stdout).get("shared_notes") or []
+                except json.JSONDecodeError:
+                    shared_notes = []
+
+    print(
+        json.dumps(
+            {
+                "slug": slug,
+                "gc": gc,
+                "wt": str(wt),
+                "ft": str(ft),
+                "vault": str(vault),
+                "scripts": str(scripts),
+                "branch": branch,
+                "base": base,
+                "shared_notes": shared_notes,
+            }
+        )
+    )
+
+
+def detect_harness_name():
+    if os.environ.get("RELATE_CODE_HARNESS"):
+        return os.environ["RELATE_CODE_HARNESS"]
+    if os.environ.get("OPENCODE_SESSION_ID"):
+        return "opencode"
+    if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_PLUGIN_ROOT"):
+        return "claude"
+    return "unknown"
+
+
+def cmd_fast_finish(args):
+    model = None
+    harness = None
+    positional = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--model" and i + 1 < len(args):
+            model = args[i + 1]
+            i += 2
+        elif args[i] == "--harness" and i + 1 < len(args):
+            harness = args[i + 1]
+            i += 2
+        else:
+            positional.append(args[i])
+            i += 1
+    if len(positional) < 4:
+        raise RuntimeError(
+            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>]"
+        )
+    vault = Path(positional[0])
+    verdict = positional[1]
+    if verdict not in ("pass", "fail"):
+        raise RuntimeError(f"invalid verdict {verdict!r}; expected 'pass' or 'fail'")
+    try:
+        duration_ms = max(0, int(positional[2]))
+    except ValueError:
+        duration_ms = 0
+    summary = " ".join(positional[3:]).strip()[:500]
+    now = utc_now()
+    sql = """
+    WITH $p AS p
+    MATCH (f:Feature)
+    OPTIONAL MATCH (f)-[:HAS_AUDIT]->(a:Audit)
+    WITH f, p, count(a) + 1 AS rnd
+    CREATE (na:Audit {
+      name: 'audit-' + toString(rnd),
+      round: rnd,
+      verdict: p.verdict,
+      tests_passed: p.tests_passed,
+      benchmarks_summary: 'none',
+      blocking_findings: [],
+      report: p.summary,
+      model_used: p.model_used,
+      harness_used: p.harness_used,
+      duration_ms: p.duration_ms,
+      at: p.at
+    })
+    CREATE (f)-[:HAS_AUDIT]->(na)
+    WITH f, na
+    OPTIONAL MATCH (f)-[:FROM_INPUT]->(inp:Input)
+    WITH f, na, collect(DISTINCT inp) AS inputs
+    FOREACH (x IN inputs | CREATE (na)-[:AUDITED]->(x))
+    SET f.stage = 'pr'
+    RETURN na.name AS audit, na.verdict AS verdict, f.stage AS stage;
+    """
+    rc, _, err, rows = run_relate(
+        vault,
+        sql,
+        params={
+            "p": {
+                "verdict": verdict,
+                "tests_passed": verdict == "pass",
+                "summary": summary,
+                "model_used": model or os.environ.get("RELATE_CODE_MODEL") or "default",
+                "harness_used": harness or detect_harness_name(),
+                "duration_ms": duration_ms,
+                "at": now,
+            }
+        },
+    )
+    if rc != 0 or not rows:
+        raise RuntimeError(f"fast-finish failed: {err or 'no Feature node found'}")
+    print(json.dumps(rows[0]))
+
+
 def main():
     if len(sys.argv) < 2:
         raise RuntimeError(
-            "usage: orch.py <init-feature|save-fast|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
+            "usage: orch.py <fast-start|fast-finish|init-feature|save-fast|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
         )
     cmd, rest = sys.argv[1], sys.argv[2:]
     dispatch = {
+        "fast-start": cmd_fast_start,
+        "fast-finish": cmd_fast_finish,
         "init-feature": cmd_init_feature,
         "save-fast": cmd_save_fast,
         "save-design": cmd_save_design,

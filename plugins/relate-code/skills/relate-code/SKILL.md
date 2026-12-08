@@ -19,7 +19,7 @@ Load **only** the active stage file, follow its contract, verify its Check, and 
 
 | Stage | Contract File | Produces |
 | --- | --- | --- |
-| 0. Triage & Vault | `${CLAUDE_PLUGIN_ROOT}/stages/00_triage.md` | `FT`, `VAULT`, `Feature` + `Input` |
+| 0. Triage & Fast Track | `${CLAUDE_PLUGIN_ROOT}/stages/00_triage.md` | `fast`: end-to-end + pre-edit Critic → Stage 6; `standard`: `FT`, `VAULT` → Stage 1 |
 | 1. Design | `${CLAUDE_PLUGIN_ROOT}/stages/01_design.md` | `Design` + `Decision` log (or `waiting_human`) |
 | 2. FeatureSpec | `${CLAUDE_PLUGIN_ROOT}/stages/02_spec.md` | `FeatureSpec` + `Acceptance` bar |
 | 3. Extract Tasks | `${CLAUDE_PLUGIN_ROOT}/stages/03_extract.md` | Validated `Task` DAG + `Field` contracts |

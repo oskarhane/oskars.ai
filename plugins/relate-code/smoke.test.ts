@@ -144,6 +144,16 @@ test("main skill is a thin ICM L1 router pointing to all 7 L2 stage contracts", 
     assert.ok(main.content.includes(p), `references ${p}`)
     assert.ok(readFileSync(p, "utf8").includes("Do NOT load:"), `${agent}.md carries Do NOT load guardrail`)
   }
+  const stage0Body = readFileSync(join(root, "stages", "00_triage.md"), "utf8")
+  assert.ok(stage0Body.includes("fast-start"), "Stage 0 uses lean orch.py fast-start")
+  assert.ok(stage0Body.includes("fast-finish"), "Stage 0 uses lean orch.py fast-finish")
+  assert.ok(stage0Body.includes("critic.py"), "Stage 0 invokes pre-edit design critic.py")
+  assert.ok(!stage0Body.includes("fireworks-ai/"), "Stage 0 has no hardcoded Fireworks model")
+  const criticBody = readFileSync(join(root, "scripts", "critic.py"), "utf8")
+  assert.ok(!criticBody.includes("fireworks-ai/"), "critic.py has no hardcoded Fireworks model")
+  const orchBody = readFileSync(join(root, "scripts", "orch.py"), "utf8")
+  assert.ok(!orchBody.includes('prefix = "oskar"'), "orch.py has no hardcoded personal branch prefix")
+
   const stage4Body = readFileSync(join(root, "stages", "04_execute.md"), "utf8")
   assert.ok(stage4Body.includes("mode:single-task"), "Stage 4 collapses 1-task review+audit into a single combined pass")
   assert.ok(stage4Body.includes("still dispatch `relate-code-implementer`"), "Stage 4 delegates 1-task work instead of root self-implementing")

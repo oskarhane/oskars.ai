@@ -834,3 +834,179 @@ test("orch.py save-fast collapses stages 1-3, rejects verify-gates, oversized JS
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test("orch.py fast-start and fast-finish manage isolated worktree, prefix detection, _shared bootstrap, and schema-valid Audit", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
+  const base = mkdtempSync(join(tmpdir(), "relate-code-fast2-"))
+  const repo = join(base, "repo")
+  mkdirSync(repo, { recursive: true })
+
+  const git = (args: string[], cwd = repo) => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8" })
+    assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`)
+    return r.stdout.trim()
+  }
+
+  try {
+    git(["init", "-b", "main"])
+    git(["config", "user.email", "test@example.com"])
+    git(["config", "user.name", "Test"])
+    writeFileSync(join(repo, "README.md"), "# demo\n")
+    git(["add", "README.md"])
+    git(["commit", "-m", "init"])
+
+    const gc = git(["rev-parse", "--git-common-dir"])
+    const sharedDir = join(repo, gc, "relate-code", "_shared")
+    mkdirSync(sharedDir, { recursive: true })
+    writeFileSync(
+      join(sharedDir, "notes.jsonl"),
+      JSON.stringify({ category: "gotcha", scope: "global", text: "Run unit tests with --lib" }) + "\n",
+    )
+
+    const start1 = spawnSync(
+      "python3",
+      [orchPath, "fast-start", "lean-fix", "--external-id", "gh:42", "--input", "Fix reduce append"],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(start1.status, 0, start1.stderr)
+    const s1 = JSON.parse(start1.stdout.trim()) as {
+      slug: string
+      gc: string
+      wt: string
+      ft: string
+      vault: string
+      scripts: string
+      branch: string
+      base: string
+      shared_notes: Array<{ text: string }>
+    }
+    assert.equal(s1.slug, "lean-fix")
+    assert.equal(s1.branch, "relate-code/lean-fix", "falls back to relate-code prefix when no prefixed branches exist")
+    assert.equal(s1.base, "main")
+    assert.ok(existsSync(s1.ft), "isolated worktree created")
+    assert.ok(existsSync(join(s1.vault, "Feature", "lean-fix.md")), "Markdown vault initialized")
+    assert.ok(existsSync(join(s1.vault, "Input", "i-1.md")), "optional Input captured")
+    assert.equal(s1.shared_notes.length, 1)
+    assert.equal(s1.shared_notes[0].text, "Run unit tests with --lib")
+
+    const startAgain = spawnSync("python3", [orchPath, "fast-start", "lean-fix"], { cwd: repo, encoding: "utf8" })
+    assert.equal(startAgain.status, 0, startAgain.stderr)
+    assert.equal(JSON.parse(startAgain.stdout.trim()).ft, s1.ft, "idempotent reuse of existing worktree")
+
+    const badFinish = spawnSync("python3", [orchPath, "fast-finish", s1.vault, "maybe", "100", "bad"], {
+      cwd: repo,
+      encoding: "utf8",
+    })
+    assert.notEqual(badFinish.status, 0, "rejects invalid verdict")
+
+    const fin = spawnSync(
+      "python3",
+      [orchPath, "fast-finish", s1.vault, "pass", "12345", "Verified", "scoped", "tests", "--model", "test-model", "--harness", "opencode"],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(fin.status, 0, fin.stderr)
+    const fOut = JSON.parse(fin.stdout.trim()) as { audit: string; verdict: string; stage: string }
+    assert.deepEqual(fOut, { audit: "audit-1", verdict: "pass", stage: "pr" })
+
+    const val = runRelate(s1.vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
+    assert.deepEqual(val.rows, [], `expected clean validation after fast-finish, got ${JSON.stringify(val.rows)}`)
+
+    const tel = runRelate(s1.vault, { args: ["--read-only=live"], stdin: script("telemetry.cypher") })
+    assert.equal(tel.rows.length, 1)
+    assert.equal(tel.rows[0].kind, "audit")
+    assert.equal(tel.rows[0].model_used, "test-model")
+    assert.equal(tel.rows[0].harness_used, "opencode")
+    assert.equal(tel.rows[0].duration_ms, 12345)
+
+    git(["branch", "feat/one"])
+    git(["branch", "feat/two"])
+    const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, encoding: "utf8" })
+    assert.equal(startDom.status, 0, startDom.stderr)
+    assert.equal(JSON.parse(startDom.stdout.trim()).branch, "feat/dom-prefix", "picks dominant git branch prefix")
+
+    const startExplicit = spawnSync("python3", [orchPath, "fast-start", "custom-pref", "--prefix", "team"], {
+      cwd: repo,
+      encoding: "utf8",
+    })
+    assert.equal(startExplicit.status, 0, startExplicit.stderr)
+    assert.equal(JSON.parse(startExplicit.stdout.trim()).branch, "team/custom-pref", "honors explicit --prefix")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("critic.py supports design/diff modes, opencode/claude harnesses, env/flag model selection, and JSON parsing", () => {
+  const criticPath = join(root, "scripts", "critic.py")
+  const base = mkdtempSync(join(tmpdir(), "relate-code-critic-"))
+  const specFile = join(base, "spec.txt")
+  const designFile = join(base, "design.txt")
+  writeFileSync(specFile, "Make reduce() append in place without quadratic copies.\n")
+  writeFileSync(designFile, "Mutate owned Vec in eval/quantifier.rs; verify via public query API.\n")
+
+  try {
+    const cleanEnv = { ...process.env }
+    delete cleanEnv.RELATE_CODE_CRITIC_MODEL
+    delete cleanEnv.RELATE_CODE_HARNESS
+
+    const ocDefault = spawnSync(
+      "python3",
+      [criticPath, "--mode", "design", "--harness", "opencode", "--worktree", base, "--spec-file", specFile, "--design-file", designFile, "--dry-run"],
+      { env: cleanEnv, encoding: "utf8" },
+    )
+    assert.equal(ocDefault.status, 0, ocDefault.stderr)
+    const ocObj = JSON.parse(ocDefault.stdout) as { harness: string; model: string; cmd: string[]; prompt: string }
+    assert.equal(ocObj.harness, "opencode")
+    assert.equal(ocObj.model, "")
+    assert.ok(!ocObj.cmd.includes("--model"), "omits --model when neither flag nor env var is set")
+    assert.ok(ocObj.cmd.includes("--standalone") && ocObj.cmd.includes("--archived"))
+    assert.ok(ocObj.prompt.includes("pre-implementation design review"))
+
+    const clEnv = spawnSync(
+      "python3",
+      [criticPath, "--mode", "diff", "--harness", "claude", "--worktree", base, "--spec-file", specFile, "--dry-run"],
+      { env: { ...cleanEnv, RELATE_CODE_CRITIC_MODEL: "custom/model-x" }, encoding: "utf8" },
+    )
+    assert.equal(clEnv.status, 0, clEnv.stderr)
+    const clObj = JSON.parse(clEnv.stdout) as { harness: string; model: string; cmd: string[]; prompt: string }
+    assert.equal(clObj.harness, "claude")
+    assert.equal(clObj.model, "custom/model-x")
+    assert.ok(clObj.cmd.includes("--bare") && clObj.cmd.includes("--model") && clObj.cmd.includes("custom/model-x"))
+    assert.ok(clObj.prompt.includes("architectural diff review"))
+
+    const pyCheck = spawnSync(
+      "python3",
+      [
+        "-c",
+        `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location("critic", ${JSON.stringify(criticPath)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+oc_text = mod.parse_opencode_output('\\n'.join([
+  json.dumps({"type": "step_start"}),
+  json.dumps({"type": "text", "part": {"text": "{\\"verdict\\": \\"revise\\", \\"risks\\": [\\"leak\\"], \\"simpler_design\\": \\"own in scope\\"}"}}),
+]))
+d1 = mod.extract_json(oc_text, "design")
+assert d1["verdict"] == "revise" and d1["risks"] == ["leak"], d1
+
+cl_text = mod.parse_claude_output(json.dumps({"result": "Here:\\n\`\`\`json\\n{\\"verdict\\": \\"proceed\\", \\"risks\\": [], \\"simpler_design\\": \\"clean\\"}\\n\`\`\`"}))
+d2 = mod.extract_json(cl_text, "design")
+assert d2["verdict"] == "proceed" and d2["simpler_design"] == "clean", d2
+
+f1 = mod.extract_json('{"score": 7, "verdict": "pass", "blockers": [], "summary": "ok"}', "diff")
+assert f1["verdict"] == "fail", "diff mode enforces score < 8 => fail"
+
+bad = mod.extract_json("not json at all", "design")
+assert bad["verdict"] == "proceed" and bad["parse_error"] is True, bad
+print("OK")
+`,
+      ],
+      { encoding: "utf8" },
+    )
+    assert.equal(pyCheck.status, 0, pyCheck.stderr)
+    assert.equal(pyCheck.stdout.trim(), "OK")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
