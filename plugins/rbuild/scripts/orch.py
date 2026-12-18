@@ -10,6 +10,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from _measured import TOKEN_FLAG_KEYS, TOKEN_METRIC_FIELDS, add_measured, format_duration, format_int, format_measured, format_measured_pair, sum_measured
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
 TEMPLATE_DIR = PLUGIN_ROOT / "templates"
@@ -181,6 +183,10 @@ def cmd_land_and_record(args):
     feature = Path(wt).resolve().name
     task_branch = f"rbuild/{feature}/{slug}"
     verdict = json.loads(Path(verdict_file).read_text(encoding="utf-8"))
+    for field in TOKEN_METRIC_FIELDS:
+        value = verdict.get(field)
+        if value is not None:
+            verdict[field] = max(0, int(value))
     result_file = Path(inbox) / f"{slug}.json"
     has_result = result_file.exists() and result_file.stat().st_size > 0
 
@@ -911,12 +917,7 @@ def detect_harness_name():
     return "unknown"
 
 
-FAST_FINISH_INT_FLAGS = {
-    "--tokens-in": "tokens_in",
-    "--tokens-out": "tokens_out",
-    "--cache-read": "cache_read",
-    "--cache-write": "cache_write",
-}
+FAST_FINISH_INT_FLAGS = dict(TOKEN_FLAG_KEYS)
 
 
 def cmd_fast_finish(args):
@@ -998,45 +999,6 @@ def cmd_fast_finish(args):
     if rc != 0 or not rows:
         raise RuntimeError(f"fast-finish failed: {err or 'no Feature node found'}")
     print(json.dumps(rows[0]))
-
-
-def format_duration(ms):
-    total_ms = max(0, int(ms or 0))
-    if total_ms == 0:
-        return "0s"
-    if total_ms < 1000:
-        return f"{total_ms}ms"
-    secs = round(total_ms / 1000)
-    hours, rem = divmod(secs, 3600)
-    mins, secs = divmod(rem, 60)
-    if hours:
-        return f"{hours}h {mins}m {secs}s"
-    if mins:
-        return f"{mins}m {secs}s"
-    return f"{secs}s"
-
-
-def format_int(n):
-    return f"{int(n or 0):,}"
-
-
-def format_measured(v):
-    return "n/a" if v is None else format_int(v)
-
-
-def format_measured_pair(a, b, label_a, label_b):
-    if a is None and b is None:
-        return "n/a (unmeasured)"
-    return f"{format_int(add_measured(a, b))} ({format_measured(a)} {label_a} / {format_measured(b)} {label_b})"
-
-
-def add_measured(a, b):
-    return None if a is None and b is None else (a or 0) + (b or 0)
-
-
-def sum_measured(rows, field):
-    values = [r.get(field) for r in rows if r.get(field) is not None]
-    return sum(int(v) for v in values) if values else None
 
 
 def cmd_summary(args):

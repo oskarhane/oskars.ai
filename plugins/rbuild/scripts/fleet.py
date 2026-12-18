@@ -11,17 +11,21 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from _measured import (
+    TOKEN_FLAG_KEYS,
+    TOKEN_METRIC_FIELDS,
+    format_duration,
+    format_int,
+    format_measured,
+    format_measured_pair,
+    prefer_measured,
+    sum_measured,
+)
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
 TEMPLATE_DIR = PLUGIN_ROOT / "templates"
-REPORT_FLAG_KEYS = (
-    ("--duration-ms", "duration_ms"),
-    ("--tokens-in", "tokens_in"),
-    ("--tokens-out", "tokens_out"),
-    ("--cache-read", "cache_read"),
-    ("--cache-write", "cache_write"),
-)
-TOKEN_METRIC_FIELDS = ("tokens_in", "tokens_out", "cache_read", "cache_write")
+REPORT_FLAG_KEYS = TOKEN_FLAG_KEYS + (("--duration-ms", "duration_ms"),)
 TOOLING_RE = re.compile(
     r"\b(relate\s*1\.\d|markdown\s+vault|codec|opencode|claude\s+code|gh\s+pr\s+checks)\b", re.I
 )
@@ -901,53 +905,6 @@ def md_cell(val):
     return str(val).replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
 
 
-def format_duration(ms):
-    total_ms = max(0, int(ms or 0))
-    if total_ms == 0:
-        return "0s"
-    if total_ms < 1000:
-        return f"{total_ms}ms"
-    secs = round(total_ms / 1000)
-    hours, rem = divmod(secs, 3600)
-    mins, secs = divmod(rem, 60)
-    if hours:
-        return f"{hours}h {mins}m {secs}s"
-    if mins:
-        return f"{mins}m {secs}s"
-    return f"{secs}s"
-
-
-def format_int(n):
-    return f"{int(n or 0):,}"
-
-
-def format_measured(v):
-    return "n/a" if v is None else format_int(v)
-
-
-def format_measured_pair(a, b, label_a, label_b):
-    if a is None and b is None:
-        return "n/a (unmeasured)"
-    return f"{format_int(add_measured(a, b))} ({format_measured(a)} {label_a} / {format_measured(b)} {label_b})"
-
-
-def add_measured(a, b):
-    return None if a is None and b is None else (a or 0) + (b or 0)
-
-
-def sum_measured(rows, field):
-    values = [r.get(field) for r in rows if r.get(field) is not None]
-    return sum(int(v) for v in values) if values else None
-
-
-def prefer_measured(sources, field):
-    for rows in sources:
-        total = sum_measured(rows, field)
-        if total is not None:
-            return total
-    return None
-
-
 def cmd_record_report(args):
     positional = []
     opts = {}
@@ -1333,9 +1290,7 @@ def cmd_summary(args):
     all_messages = []
     models_all = set()
     harnesses_all = set()
-    model_stats = {}
     by_model = {}
-
     for iss in issues:
         st = iss.get("status") or "unknown"
         status_counts[st] = status_counts.get(st, 0) + 1
@@ -1351,32 +1306,29 @@ def cmd_summary(args):
             h = rt.get("harness_used") or "unknown"
             models_all.add(m)
             harnesses_all.add(h)
-            entry = model_stats.setdefault(m, {"runs": 0, "passes": 0, "duration_ms": 0})
             by_model.setdefault(m, []).append(rt)
-            entry["runs"] += 1
-            if rt.get("verdict") == "pass":
-                entry["passes"] += 1
-            entry["duration_ms"] += int(rt.get("duration_ms") or 0)
         for bm in iss.get("messages") or []:
             all_messages.append((iss, bm))
 
-    for m, rts in by_model.items():
-        for field in TOKEN_METRIC_FIELDS:
-            model_stats[m][field] = sum_measured(rts, field)
+    model_stats = {
+        m: {
+            "runs": len(rts),
+            "passes": sum(1 for rt in rts if rt.get("verdict") == "pass"),
+            "duration_ms": sum(int(rt.get("duration_ms") or 0) for rt in rts),
+            **{field: sum_measured(rts, field) for field in TOKEN_METRIC_FIELDS},
+        }
+        for m, rts in by_model.items()
+    }
 
     rows = [rt for _, rt in all_telemetry]
     task_runs_count = sum(1 for rt in rows if rt.get("kind") == "task")
     audits_count = sum(1 for rt in rows if rt.get("kind") == "audit")
-    total_dur = int(data.get("total_duration_ms") or 0) or sum(int(rt.get("duration_ms") or 0) for rt in rows)
-    totals = {
-        field: (data.get(f"total_{field}") if data.get(f"total_{field}") is not None else sum_measured(rows, field))
-        for field in TOKEN_METRIC_FIELDS
-    }
-    total_tin = totals["tokens_in"]
-    total_tout = totals["tokens_out"]
-    total_cread = totals["cache_read"]
-    total_cwrite = totals["cache_write"]
-    total_toks = add_measured(total_tin, total_tout)
+    total_dur = int(data.get("total_duration_ms") or 0)
+    total_tin = data.get("total_tokens_in")
+    total_tout = data.get("total_tokens_out")
+    total_cread = data.get("total_cache_read")
+    total_cwrite = data.get("total_cache_write")
+    total_toks = data.get("total_tokens")
 
     summary_obj = {
         "schema": "rfleet.summary.v1",

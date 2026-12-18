@@ -47,7 +47,7 @@ const sessions: Record<string, Record<string, unknown>> = {
     cost: 0.12,
     model: { providerID: "anthropic", id: "claude-sonnet-5" },
   },
-  ses_notokens: { cost: 0.5 },
+  ses_notokens: { tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0 },
 }
 
 type SetupCtx = Parameters<Plugin.Plugin["setup"]>[0]
@@ -263,7 +263,7 @@ test("registers rbuild_usage tool measuring real per-session token usage", async
 
   const noTokens = await usage.execute({ sessionID: "ses_notokens" })
   assert.match(noTokens.content, /^session ses_notokens has no usage recorded/)
-  assert.equal(noTokens.output, undefined, "a session without token data never reports measured zeros")
+  assert.equal(noTokens.output, undefined, "an all-zero session is unmeasured, never measured zeros — same rule as the claude hook")
 
   assert.ok(
     skills.every((s) => s.content.includes("rbuild_usage")),

@@ -132,12 +132,12 @@ const plugin: Plugin.Plugin = {
           } catch {
             return { content: `unknown session ${sessionID} — no usage recorded` }
           }
-          if (!info.tokens) {
-            return { content: `session ${sessionID} has no usage recorded — omit token fields` }
-          }
-          const t = info.tokens
+          const t = info.tokens ?? { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
           const tokensIn = t.input + t.cache.read + t.cache.write
           const tokensOut = t.output + t.reasoning
+          if (tokensIn === 0 && tokensOut === 0) {
+            return { content: `session ${sessionID} has no usage recorded — omit token fields` }
+          }
           const model = info.model ? `${info.model.providerID}/${info.model.id}` : "unknown"
           const output = {
             sessionID,
