@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@oskars.ai/rbuild",
+  "name": "@oskars.ai/rbuild-opencode",
   "version": "0.2.0",
   "description": "OpenCode plugin for rbuild & rfleet — autonomous graph-native coding workflow backed by a local Relate Markdown vault with parallel worktrees, adaptive review, live message board, Code Mode scripts, telemetry, audit, and green draft PR.",
   "type": "module",

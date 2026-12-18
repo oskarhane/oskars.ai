@@ -27,5 +27,5 @@ For plugins marked OpenCode-compatible (gbuild, stellar-review, rbuild):
 ```bash
 opencode plugin add opencode-gbuild
 opencode plugin add opencode-stellar-review
-opencode plugin add @oskars.ai/rbuild
+opencode plugin add @oskars.ai/rbuild-opencode
 ```

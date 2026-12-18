@@ -12,7 +12,7 @@ const script = join(root, "scripts", "bump-versions.mjs")
 assert.ok(existsSync(script), `missing ${script}`)
 
 const packageJsonText = (version: string) => `{
-  "name": "@oskars.ai/rbuild",
+  "name": "@oskars.ai/rbuild-opencode",
   "version": "${version}",
   "type": "module",
   "keywords": ["rbuild", "rfleet"]
