@@ -14,6 +14,7 @@
 | Task Runs / Audits | {{task_runs_count}} / {{audits_count}} |
 | Total Duration | {{total_duration}} |
 | Total Tokens | {{total_tokens}} |
+| Cached Tokens | {{cached_tokens}} |
 | Models Used | {{models_used}} |
 | Harnesses Used | {{harnesses_used}} |
 | Message Board Entries Stored | {{messages_count}} |

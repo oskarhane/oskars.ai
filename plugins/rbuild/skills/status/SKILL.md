@@ -33,5 +33,5 @@ Present:
 4. **Decisions**: active and superseded `Decision` log entries (`id`, `title`, `choice`, `stage`, `decided_by`).
 5. **Agent Message Board**: recent posts (category, `author_task`, text).
 6. **Code Mode Scripts**: registered scripts (`name`, `path`, `purpose`, `usage`).
-7. **Telemetry Roll-up**: totals across both task runs and audit passes (`duration_ms`, `tokens_in`, `tokens_out` — null when unmeasured, render `n/a` never `0`, breakdown by `model_used` and `harness_used`).
+7. **Telemetry Roll-up**: totals across both task runs and audit passes (`duration_ms`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write` — null when unmeasured, render `n/a` never `0`, breakdown by `model_used` and `harness_used`).
 8. **Audits**: round, verdict, tests passed, benchmark summary, telemetry.

@@ -38,6 +38,8 @@ RETURN b.name AS batch,
                duration_ms: s.duration_ms,
                tokens_in: s.tokens_in,
                tokens_out: s.tokens_out,
+               cache_read: s.cache_read,
+               cache_write: s.cache_write,
                models_used: coalesce(s.models_used, []),
                harnesses_used: coalesce(s.harnesses_used, []),
                track: s.track,
@@ -60,7 +62,9 @@ RETURN b.name AS batch,
                harness_used: rt.harness_used,
                duration_ms: rt.duration_ms,
                tokens_in: rt.tokens_in,
-               tokens_out: rt.tokens_out
+               tokens_out: rt.tokens_out,
+               cache_read: rt.cache_read,
+               cache_write: rt.cache_write
              }
            },
            messages: COLLECT {
@@ -87,6 +91,8 @@ RETURN b.name AS batch,
        END AS total_tokens,
        CASE WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.tokens_in } WHERE x IS NULL) THEN null ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_in, 0) } | acc + x) END AS total_tokens_in,
        CASE WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.tokens_out } WHERE x IS NULL) THEN null ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_out, 0) } | acc + x) END AS total_tokens_out,
+       CASE WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.cache_read } WHERE x IS NULL) THEN null ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.cache_read, 0) } | acc + x) END AS total_cache_read,
+       CASE WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.cache_write } WHERE x IS NULL) THEN null ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.cache_write, 0) } | acc + x) END AS total_cache_write,
        reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.duration_ms, 0) } | acc + x) AS total_duration_ms,
        COUNT { MATCH (:Issue)-[:HAS_TELEMETRY]->(:RunTelemetry) } AS total_telemetry_runs,
        COUNT { MATCH (:Issue)-[:HAS_MESSAGE]->(:BoardMessage) } AS total_messages;

@@ -8,6 +8,8 @@ import sys
 def sum_transcript(path):
     tokens_in = 0
     tokens_out = 0
+    cache_read = 0
+    cache_write = 0
     seen = set()
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -30,7 +32,9 @@ def sum_transcript(path):
             tokens_in += int(usage.get("cache_creation_input_tokens") or 0)
             tokens_in += int(usage.get("cache_read_input_tokens") or 0)
             tokens_out += int(usage.get("output_tokens") or 0)
-    return tokens_in, tokens_out
+            cache_read += int(usage.get("cache_read_input_tokens") or 0)
+            cache_write += int(usage.get("cache_creation_input_tokens") or 0)
+    return tokens_in, tokens_out, cache_read, cache_write
 
 
 def find_transcript(agent_id, transcript_path, cwd):
@@ -68,17 +72,19 @@ def main():
         usage = {}
     transcript = find_transcript(resp.get("agentId"), payload.get("transcript_path"), payload.get("cwd"))
     if transcript:
-        tokens_in, tokens_out = sum_transcript(transcript)
+        tokens_in, tokens_out, cache_read, cache_write = sum_transcript(transcript)
     elif usage.get("input_tokens") is not None:
         tokens_in = int(usage.get("input_tokens") or 0)
         tokens_in += int(usage.get("cache_creation_input_tokens") or 0)
         tokens_in += int(usage.get("cache_read_input_tokens") or 0)
         tokens_out = int(usage.get("output_tokens") or 0)
+        cache_read = int(usage.get("cache_read_input_tokens") or 0)
+        cache_write = int(usage.get("cache_creation_input_tokens") or 0)
     else:
         tokens_in = tokens_out = None
     if tokens_in is None or (tokens_in == 0 and tokens_out == 0):
         return 0
-    line = f"rbuild subagent usage: tokens_in={tokens_in} tokens_out={tokens_out}"
+    line = f"rbuild subagent usage: tokens_in={tokens_in} tokens_out={tokens_out} cache_read={cache_read} cache_write={cache_write}"
     duration = resp.get("totalDurationMs") or payload.get("duration_ms")
     if duration is not None:
         line += f" duration_ms={int(duration)}"

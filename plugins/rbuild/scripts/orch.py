@@ -916,6 +916,8 @@ def cmd_fast_finish(args):
     harness = None
     tokens_in = None
     tokens_out = None
+    cache_read = None
+    cache_write = None
     positional = []
     i = 0
     while i < len(args):
@@ -931,12 +933,18 @@ def cmd_fast_finish(args):
         elif args[i] == "--tokens-out" and i + 1 < len(args):
             tokens_out = max(0, int(args[i + 1]))
             i += 2
+        elif args[i] == "--cache-read" and i + 1 < len(args):
+            cache_read = max(0, int(args[i + 1]))
+            i += 2
+        elif args[i] == "--cache-write" and i + 1 < len(args):
+            cache_write = max(0, int(args[i + 1]))
+            i += 2
         else:
             positional.append(args[i])
             i += 1
     if len(positional) < 4:
         raise RuntimeError(
-            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>] [--tokens-in <n>] [--tokens-out <n>]"
+            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>] [--tokens-in <n>] [--tokens-out <n>] [--cache-read <n>] [--cache-write <n>]"
         )
     vault = Path(positional[0])
     verdict = positional[1]
@@ -969,6 +977,8 @@ def cmd_fast_finish(args):
     CREATE (f)-[:HAS_AUDIT]->(na)
     FOREACH (_ IN CASE WHEN p.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.tokens_in = p.tokens_in)
     FOREACH (_ IN CASE WHEN p.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.tokens_out = p.tokens_out)
+    FOREACH (_ IN CASE WHEN p.cache_read IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.cache_read = p.cache_read)
+    FOREACH (_ IN CASE WHEN p.cache_write IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.cache_write = p.cache_write)
     WITH f, na
     OPTIONAL MATCH (f)-[:FROM_INPUT]->(inp:Input)
     WITH f, na, collect(DISTINCT inp) AS inputs
@@ -989,6 +999,8 @@ def cmd_fast_finish(args):
                 "duration_ms": duration_ms,
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,
+                "cache_read": cache_read,
+                "cache_write": cache_write,
                 "at": now,
             }
         },
@@ -1024,6 +1036,14 @@ def format_tokens_cell(tokens_in, tokens_out):
     tin = format_int(tokens_in) if tokens_in is not None else "n/a"
     tout = format_int(tokens_out) if tokens_out is not None else "n/a"
     return f"{format_int((tokens_in or 0) + (tokens_out or 0))} ({tin} in / {tout} out)"
+
+
+def format_cache_cell(cache_read, cache_write):
+    if cache_read is None and cache_write is None:
+        return "n/a (unmeasured)"
+    cread = format_int(cache_read) if cache_read is not None else "n/a"
+    cwrite = format_int(cache_write) if cache_write is not None else "n/a"
+    return f"{format_int((cache_read or 0) + (cache_write or 0))} ({cread} read / {cwrite} write)"
 
 
 def sum_measured(rows, field):
@@ -1088,6 +1108,8 @@ def cmd_summary(args):
     total_tin = sum_measured(trows, "tokens_in")
     total_tout = sum_measured(trows, "tokens_out")
     total_tokens = None if total_tin is None and total_tout is None else (total_tin or 0) + (total_tout or 0)
+    total_cread = sum_measured(trows, "cache_read")
+    total_cwrite = sum_measured(trows, "cache_write")
     task_runs = [r for r in trows if r.get("kind") == "task"]
     audits = feat.get("audits") or []
     decisions = feat.get("decisions") or []
@@ -1110,6 +1132,8 @@ def cmd_summary(args):
         "tokens_in": total_tin,
         "tokens_out": total_tout,
         "total_tokens": total_tokens,
+        "cache_read": total_cread,
+        "cache_write": total_cwrite,
         "models_used": models,
         "harnesses_used": harnesses,
         "task_runs_count": len(task_runs),
@@ -1181,6 +1205,7 @@ def cmd_summary(args):
         "audits_count": str(len(audits)),
         "total_duration": format_duration(total_dur),
         "total_tokens": format_tokens_cell(total_tin, total_tout),
+        "cached_tokens": format_cache_cell(total_cread, total_cwrite),
         "models_used": ", ".join(f"`{m}`" for m in models) if models else "—",
         "harnesses_used": ", ".join(f"`{h}`" for h in harnesses) if harnesses else "—",
         "messages_count": str(len(mrows)),

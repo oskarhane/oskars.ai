@@ -90,6 +90,8 @@ const baseVerdict = (overrides: Record<string, unknown> = {}): Record<string, un
   duration_ms: 60000,
   tokens_in: 4200,
   tokens_out: 1100,
+  cache_read: 3900,
+  cache_write: 300,
   ...overrides,
 })
 
@@ -179,6 +181,8 @@ test("dispatch, check-result, record, brief, and injective Symbol.id work end-to
     const measured = stat.rows.find((r) => r.slug === "csv-bench-harness")
     assert.equal(measured?.tokens_in, 4200, "status roll-up sums measured task tokens")
     assert.equal(measured?.tokens_out, 1100)
+    assert.equal(measured?.cache_read, 3900, "status roll-up sums measured cache_read")
+    assert.equal(measured?.cache_write, 300)
 
     const d2 = runRelate(vault, { stdin: script("dispatch.cypher") })
     assert.equal(d2.status, 0, d2.stderr)
@@ -390,6 +394,8 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
           duration_ms: 15000,
           tokens_in: 6100,
           tokens_out: 900,
+          cache_read: 5800,
+          cache_write: 300,
           next_stage: "pr",
         },
       },
@@ -411,6 +417,7 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
     const audits = feat.rows[0].audits as Record<string, unknown>[]
     assert.equal(audits[0].harness_used, "opencode")
     assert.equal(audits[0].tokens_in, 6100)
+    assert.equal(audits[0].cache_read, 5800)
 
     const tel = runRelate(vault, { args: ["--read-only=live"], stdin: script("telemetry.cypher") })
     assert.equal(tel.rows.length, 1)
@@ -420,7 +427,7 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
     const stat = runRelate(vault, { args: ["--read-only=live"], stdin: script("status.cypher") })
     assert.equal(stat.rows.length, 3)
     assert.ok(
-      stat.rows.every((r) => r.tokens_in == null && r.tokens_out == null),
+      stat.rows.every((r) => r.tokens_in == null && r.tokens_out == null && r.cache_read == null && r.cache_write == null),
       "status roll-up keeps runless task tokens null instead of 0",
     )
 
@@ -960,6 +967,8 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
       tokens_in: number | null
       tokens_out: number | null
       total_tokens: number | null
+      cache_read: number | null
+      cache_write: number | null
       models_used: string[]
       audits_count: number
     }
@@ -969,6 +978,8 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     assert.ok(parsedSummary.tokens_in == null, "summary JSON keeps unmeasured tokens_in null")
     assert.ok(parsedSummary.tokens_out == null, "summary JSON keeps unmeasured tokens_out null")
     assert.ok(parsedSummary.total_tokens == null, "summary JSON keeps unmeasured total_tokens null")
+    assert.ok(parsedSummary.cache_read == null, "summary JSON keeps unmeasured cache_read null")
+    assert.ok(parsedSummary.cache_write == null, "summary JSON keeps unmeasured cache_write null")
     assert.deepEqual(parsedSummary.models_used, ["test-model"])
     assert.equal(parsedSummary.audits_count, 1)
 
@@ -992,6 +1003,10 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
         "500",
         "--tokens-out",
         "60",
+        "--cache-read",
+        "480",
+        "--cache-write",
+        "20",
       ],
       { cwd: repo, encoding: "utf8" },
     )
@@ -1002,11 +1017,17 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
       tokens_in: number
       tokens_out: number
       total_tokens: number
+      cache_read: number
+      cache_write: number
     }
-    assert.deepEqual([tokJson.tokens_in, tokJson.tokens_out, tokJson.total_tokens], [500, 60, 560])
+    assert.deepEqual(
+      [tokJson.tokens_in, tokJson.tokens_out, tokJson.total_tokens, tokJson.cache_read, tokJson.cache_write],
+      [500, 60, 560, 480, 20],
+    )
     const sumTokMd = spawnSync("python3", [orchPath, "summary", tokVault], { cwd: repo, encoding: "utf8" })
     assert.equal(sumTokMd.status, 0, sumTokMd.stderr)
     assert.ok(sumTokMd.stdout.includes("560 (500 in / 60 out)"), "measured tokens render exactly")
+    assert.ok(sumTokMd.stdout.includes("500 (480 read / 20 write)"), "measured cache breakdown renders exactly")
 
     git(["branch", "dev/one"])
     git(["branch", "dev/two"])

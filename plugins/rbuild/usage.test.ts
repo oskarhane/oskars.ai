@@ -57,8 +57,8 @@ test("claude usage hook sums the subagent transcript and emits additionalContext
     assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse")
     assert.equal(
       out.hookSpecificOutput.additionalContext,
-      "rbuild subagent usage: tokens_in=111 tokens_out=7 duration_ms=1234 model=claude-sonnet-5",
-      "dedupes message ids, skips synthetic and user lines, folds cache tokens into tokens_in",
+      "rbuild subagent usage: tokens_in=111 tokens_out=7 cache_read=100 cache_write=0 duration_ms=1234 model=claude-sonnet-5",
+      "dedupes message ids, skips synthetic and user lines, folds cache tokens into tokens_in and reports the cache breakdown",
     )
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -83,7 +83,7 @@ test("claude usage hook falls back to Task tool_response usage when no transcrip
     assert.equal(res.status, 0, res.stderr)
     assert.equal(
       JSON.parse(res.stdout).hookSpecificOutput.additionalContext,
-      "rbuild subagent usage: tokens_in=8 tokens_out=5",
+      "rbuild subagent usage: tokens_in=8 tokens_out=5 cache_read=4 cache_write=1",
     )
   } finally {
     rmSync(dir, { recursive: true, force: true })

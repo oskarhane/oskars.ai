@@ -75,9 +75,9 @@ Repeat until no `queued`, `claimed`, `running`, or `waiting_human` issues remain
    - **Green Draft PR opened / Merged (`pr_open` or `done`)**:
      - **Record holistic telemetry & message board into the Fleet Relate DB** (ALWAYS run before any worktree/vault cleanup — captures per-run timing, tokens, models, harnesses as `RunTelemetry` and every agent message board entry as `BoardMessage`, so all stats and board history survive worktree deletion):
        ```bash
-       python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" record-report "$FLEET_VAULT" "$ISSUE_NAME" "$GC/rbuild/$FEATURE_SLUG/vault" --session-id "$SESSION_ID" --status <pr_open|done> [--tokens-in <N>] [--tokens-out <N>] [--duration-ms <N>]
+       python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" record-report "$FLEET_VAULT" "$ISSUE_NAME" "$GC/rbuild/$FEATURE_SLUG/vault" --session-id "$SESSION_ID" --status <pr_open|done> [--tokens-in <N>] [--tokens-out <N>] [--cache-read <N>] [--cache-write <N>] [--duration-ms <N>]
        ```
-       (If the child emitted a `` ```json rbuild-summary `` block or session token totals, pass them via `--tokens-in` / `--tokens-out` / `--duration-ms` or `--report-json`; when the PR is later merged, re-run `record-report` with `--status done` — it is idempotent.)
+       (If the child emitted a `` ```json rbuild-summary `` block or session token totals, pass them via `--tokens-in` / `--tokens-out` / `--cache-read` / `--cache-write` / `--duration-ms` or `--report-json`; when the PR is later merged, re-run `record-report` with `--status done` — it is idempotent.)
      - **Tracker writeback (In Review / Done)**: comment on the Linear/GitHub issue with the draft PR URL + concise summary (noting if stacked on `<stacked_on>`) and move Linear state to *In Review* (or *Done* when merged).
      - Promote reusable scripts & global gotchas to `_shared/` (if not already promoted by Stage 6).
      - Immediately loop back to step 1 — any issue waiting on or stacking onto this branch is now unblocked!

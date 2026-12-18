@@ -246,12 +246,15 @@ test("registers rbuild_usage tool measuring real per-session token usage", async
 
   const res = await usage.execute({ sessionID: "ses_a" })
   assert.deepEqual(
-    [res.output?.tokens_in, res.output?.tokens_out, res.output?.total_tokens],
-    [43113, 362, 43475],
-    "tokens_in = input + cache read/write, tokens_out = output + reasoning",
+    [res.output?.tokens_in, res.output?.tokens_out, res.output?.total_tokens, res.output?.cache_read, res.output?.cache_write],
+    [43113, 362, 43475, 43110, 1],
+    "tokens_in = input + cache read/write, tokens_out = output + reasoning, cache reported as breakdown",
   )
   assert.equal(res.output?.model, "anthropic/claude-sonnet-5")
-  assert.match(res.content, /^tokens_in=43113 tokens_out=362 total_tokens=43475 cost=0\.12 model=anthropic\/claude-sonnet-5$/)
+  assert.match(
+    res.content,
+    /^tokens_in=43113 tokens_out=362 total_tokens=43475 cache_read=43110 cache_write=1 cost=0\.12 model=anthropic\/claude-sonnet-5$/,
+  )
 
   const missing = await usage.execute({ sessionID: "ses_missing" })
   assert.match(missing.content, /^unknown session ses_missing/)

@@ -42,7 +42,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
        rbuild task `<task-slug>` [tier:<targeted|deep>]. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-reviewer.md.
        ```
 4. **LAND + RECORD + CLEANUP (ALWAYS run on BOTH pass and fail — before any retry!)**:
-   - Compute `completed_at`, `duration_ms`, `model_used`, `harness_used`, and `tokens_in`/`tokens_out` when measured — OpenCode: `rbuild_usage` tool with the subagent's `sessionID`; Claude Code: the `rbuild subagent usage:` line the rbuild hook attaches to the Task result; never invent, omit when unmeasured (rendered n/a, never 0) — and on fail `next_status` (`retry`/`fallback` with `attempt < 2` → `pending`; `skip` → `cancelled`; `escalate`/`stop`/exhausted → `failed`).
+   - Compute `completed_at`, `duration_ms`, `model_used`, `harness_used`, and `tokens_in`/`tokens_out` (+ `cache_read`/`cache_write` breakdown) when measured — OpenCode: `rbuild_usage` tool with the subagent's `sessionID`; Claude Code: the `rbuild subagent usage:` line the rbuild hook attaches to the Task result; never invent, omit when unmeasured (rendered n/a, never 0) — and on fail `next_status` (`retry`/`fallback` with `attempt < 2` → `pending`; `skip` → `cancelled`; `escalate`/`stop`/exhausted → `failed`).
    - Write `<INBOX>/<slug>.verdict.json` and run:
      ```bash
      python3 "<plugin>/scripts/orch.py" land-and-record "$VAULT" "$INBOX" "$FT" "$WT" "$BRANCH" <slug> "<INBOX>/<slug>.verdict.json" [--worktree <worktree>] [--no-merge] [--drop-worktree]

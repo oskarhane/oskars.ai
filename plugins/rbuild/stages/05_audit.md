@@ -17,7 +17,7 @@ Run up to 3 audit rounds:
    ```text
    rbuild audit `<slug>`. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/rbuild-auditor.md.
    ```
-   Capture telemetry (`model_used`, `harness_used`, `duration_ms`, and measured `tokens_in`/`tokens_out` as in Stage 4 — never invent, omit when unmeasured).
+   Capture telemetry (`model_used`, `harness_used`, `duration_ms`, and measured `tokens_in`/`tokens_out` + `cache_read`/`cache_write` as in Stage 4 — never invent, omit when unmeasured).
 2. Parse the closing contract block (`AUDIT_VERDICT`, `TESTS_PASSED`, `BENCHMARKS`, and any `BLOCKER:` lines).
 3. **If `AUDIT_VERDICT: pass`**: record via `<plugin>/cypher/record-audit.cypher` (`next_stage: "pr"`) and auto-advance to `stages/06_pr.md`.
 4. **If `AUDIT_VERDICT: fail`**:
