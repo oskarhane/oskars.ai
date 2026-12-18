@@ -72,7 +72,7 @@ claude --plugin-dir ./plugins/rbuild
 ### OpenCode
 
 ```bash
-opencode plugin add opencode-rbuild
+opencode plugin add @oskars.ai/rbuild
 ```
 
 Local development in `opencode.json(c)`:
@@ -101,7 +101,7 @@ Everything lives under `<git-common-dir>/rbuild/<slug>/` (untracked, machine-loc
 ```text
 plugins/rbuild/
   .claude-plugin/plugin.json   Claude Code plugin manifest
-  package.json                 OpenCode plugin manifest ("opencode-rbuild")
+  package.json                 OpenCode plugin manifest ("@oskars.ai/rbuild")
   index.ts                     OpenCode adapter (skills + slash commands)
   SPEC.md                      Feature specification
   reference/                   Normative ontology, Cypher operating rules, adaptive review & Code Mode
