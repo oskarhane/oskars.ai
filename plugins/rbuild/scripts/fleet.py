@@ -1330,30 +1330,45 @@ def cmd_summary(args):
     total_tout = int(data.get("total_tokens_out") or 0) or sum(int(rt.get("tokens_out") or 0) for _, rt in all_telemetry)
     total_toks = total_tin + total_tout
 
+    summary_obj = {
+        "schema": "rfleet.summary.v1",
+        "batch": data.get("batch"),
+        "source": data.get("source"),
+        "status": data.get("status"),
+        "started_at": data.get("created_at"),
+        "completed_at": data.get("completed_at"),
+        "issues_total": len(issues),
+        "status_counts": status_counts,
+        "sessions_count": len(all_sessions),
+        "task_runs_count": task_runs_count,
+        "audits_count": audits_count,
+        "total_duration_ms": total_dur,
+        "total_tokens_in": total_tin,
+        "total_tokens_out": total_tout,
+        "total_tokens": total_toks,
+        "models_used": sorted(models_all),
+        "harnesses_used": sorted(harnesses_all),
+        "model_breakdown": model_stats,
+        "messages_count": len(all_messages),
+        "stacked_chains": build_stacked_chains(issues),
+        "issues": [
+            {
+                "name": iss["name"],
+                "external_id": iss["external_id"],
+                "status": iss["status"],
+                "feature_slug": iss.get("feature_slug"),
+                "branch": iss.get("branch"),
+                "base_branch": iss.get("base_branch"),
+                "stacked_on": iss.get("stacked_on"),
+                "pr_url": iss.get("pr_url"),
+                "pr_number": iss.get("pr_number"),
+            }
+            for iss in issues
+        ],
+    }
+
     if as_json:
-        print(
-            json.dumps(
-                {
-                    "batch": data.get("batch"),
-                    "status": data.get("status"),
-                    "issues_total": len(issues),
-                    "status_counts": status_counts,
-                    "sessions_count": len(all_sessions),
-                    "task_runs_count": task_runs_count,
-                    "audits_count": audits_count,
-                    "total_duration_ms": total_dur,
-                    "total_tokens_in": total_tin,
-                    "total_tokens_out": total_tout,
-                    "total_tokens": total_toks,
-                    "models_used": sorted(models_all),
-                    "harnesses_used": sorted(harnesses_all),
-                    "model_breakdown": model_stats,
-                    "messages_count": len(all_messages),
-                    "stacked_chains": build_stacked_chains(issues),
-                },
-                indent=2,
-            )
-        )
+        print(json.dumps(summary_obj, indent=2))
         return
 
     ordered_statuses = ["done", "pr_open", "running", "waiting_human", "queued", "failed", "skipped"]
@@ -1470,6 +1485,7 @@ def cmd_summary(args):
         "messages_section": messages_section,
         "skipped_failed_section": skipped_failed_section,
         "next_steps_section": next_steps_section,
+        "json_payload": json.dumps(summary_obj, indent=2),
     }
     rendered = template
     for key, val in replacements.items():

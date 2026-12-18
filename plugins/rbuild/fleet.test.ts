@@ -415,6 +415,12 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.ok(md.includes("linear:CORE-11") && md.includes("linear:CORE-10"), "stacked chain and issues rendered")
     assert.ok(md.includes("2m 50s"), "formatted total duration rendered")
     assert.ok(!md.includes("{{"), "no unresolved template placeholders left")
+    const fleetJsonBlock = md.match(/```json rfleet-summary\n([\s\S]*?)\n```/)
+    assert.ok(fleetJsonBlock, "rfleet summary includes fenced json rfleet-summary block for log parsers")
+    const parsedFleet = JSON.parse(fleetJsonBlock[1]) as { schema: string; batch: string; messages_count: number }
+    assert.equal(parsedFleet.schema, "rfleet.summary.v1")
+    assert.equal(parsedFleet.batch, "batch-3")
+    assert.equal(parsedFleet.messages_count, 2)
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

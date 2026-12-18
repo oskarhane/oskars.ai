@@ -933,6 +933,28 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     assert.equal(tel.rows[0].harness_used, "opencode")
     assert.equal(tel.rows[0].duration_ms, 12345)
 
+    const sumMdRes = spawnSync("python3", [orchPath, "summary", s1.vault, "--worktree", s1.ft], {
+      cwd: repo,
+      encoding: "utf8",
+    })
+    assert.equal(sumMdRes.status, 0, sumMdRes.stderr)
+    assert.ok(sumMdRes.stdout.includes("# rbuild Summary: lean-fix"))
+    assert.ok(!sumMdRes.stdout.includes("{{"))
+    const jsonBlock = sumMdRes.stdout.match(/```json rbuild-summary\n([\s\S]*?)\n```/)
+    assert.ok(jsonBlock, "rbuild summary includes fenced json rbuild-summary block for log parsers")
+    const parsedSummary = JSON.parse(jsonBlock[1]) as {
+      schema: string
+      slug: string
+      duration_ms: number
+      models_used: string[]
+      audits_count: number
+    }
+    assert.equal(parsedSummary.schema, "rbuild.summary.v1")
+    assert.equal(parsedSummary.slug, "lean-fix")
+    assert.equal(parsedSummary.duration_ms, 12345)
+    assert.deepEqual(parsedSummary.models_used, ["test-model"])
+    assert.equal(parsedSummary.audits_count, 1)
+
     git(["branch", "dev/one"])
     git(["branch", "dev/two"])
     const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, encoding: "utf8" })

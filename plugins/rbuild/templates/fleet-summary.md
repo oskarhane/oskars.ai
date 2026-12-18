@@ -41,3 +41,7 @@
 ## Next Steps
 
 {{next_steps_section}}
+
+```json rfleet-summary
+{{json_payload}}
+```

@@ -21,7 +21,7 @@ One command drives the entire pipeline automatically inside an isolated git work
 4. **Extract Tasks (`standard`)** — decomposes into a wide, shallow task DAG maximizing real parallel fan-out with typed `INPUT`/`OUTPUT` contracts, concrete test plans, upfront test/benchmark `harness` tasks where needed, and advisory `model_hint` (`cheap | medium | large`).
 5. **Execute (`standard`)** — runs ready tasks concurrently in per-task git worktrees (`rbuild/<feature>/<task>`); enforces direct code, explicit tested state machines (no implicit boolean/flag state machines), and zero narrative comments; adapts review (`auto`, `targeted`, `deep`, or single combined Review+Audit for 1-task features); coordinates via a live graph-scoped Agent Message Board (`--read-only=live`) and Code Mode shared scripts (`scripts/`); records per-task telemetry (`model_used`, `harness_used`, `duration_ms`, `tokens_in`, `tokens_out`).
 6. **Audit (`standard`)** — runs a fresh auditor across `Input` → `Design` → `FeatureSpec` → `Decision`s → full diff, executing scoped/full tests, real E2E user flows, and feature benchmarks; auto-remediates blockers.
-7. **Green Draft PR** — pushes the branch, opens a draft PR via `gh`, watches CI, auto-fixes red checks until green, promotes durable `_shared/` learnings, and emits a structured `FLEET_REPORT:` when running under `rfleet`.
+7. **Green Draft PR** — pushes the branch, opens a draft PR via `gh`, watches CI, auto-fixes red checks until green, promotes durable `_shared/` learnings, and prints a fixed summary + machine-readable `` ```json rbuild-summary `` block (`orch.py summary`) for humans, log tools, and `rfleet`.
 
 ## Fleet Coordination (`rfleet`)
 
@@ -121,7 +121,7 @@ plugins/rbuild/
   scripts/bump-versions.mjs    Lockstep semver bump for package.json & .claude-plugin/plugin.json
   stages/                      ICM L2 per-stage contracts (00_triage.md … 06_pr.md — loaded on demand, never all upfront)
   skills/                      rbuild (thin L1 router), rfleet, distill, status, resume, cleanup
-  templates/                   example.cypher, fleet-summary.md
+  templates/                   example.cypher, rbuild-summary.md, fleet-summary.md
   cypher.test.ts               Contract tests against real `relate` binary & orch.py/critic.py
   fleet.test.ts                Fleet coordinator, telemetry/board persistence & summary template tests
   bump-versions.test.ts        Lockstep manifest bump tests

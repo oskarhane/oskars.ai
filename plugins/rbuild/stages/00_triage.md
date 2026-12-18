@@ -46,7 +46,7 @@ One job: classify `track` (`fast | standard`). For cohesive `fast` tasks, execut
    ```bash
    python3 "<plugin>/scripts/orch.py" fast-finish "<vault>" pass <elapsed_ms> "<1-line summary>"
    ```
-   If running in a local sandbox with no git remote, **STOP HERE and report concisely**. Otherwise proceed directly to `stages/06_pr.md`.
+   If running in a local sandbox with no git remote, run `python3 "<plugin>/scripts/orch.py" summary "<vault>" --worktree "<ft>"`, present the rendered summary + `` ```json rbuild-summary `` block verbatim, and **STOP HERE**. Otherwise proceed directly to `stages/06_pr.md`.
 
 ### Standard Track (Multi-Subsystem Parallel Work or Ambiguous Design)
 1. Verify `relate --version >= 1.4.0` and `python3 --version >= 3.9`. Fetch/read any URL, issue ID, or file path in `$ARGUMENTS`; derive kebab-case `slug`, `HEADLESS`, `EXTERNAL_ID`, and `BASE`.
