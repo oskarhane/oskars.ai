@@ -127,6 +127,8 @@ CREATE CONSTRAINT taskrun_duration_ms FOR (n:TaskRun) REQUIRE n.duration_ms IS :
 CREATE CONSTRAINT taskrun_duration_ms_exists FOR (n:TaskRun) REQUIRE n.duration_ms IS NOT NULL;
 CREATE CONSTRAINT taskrun_tokens_in FOR (n:TaskRun) REQUIRE n.tokens_in IS :: INTEGER;
 CREATE CONSTRAINT taskrun_tokens_out FOR (n:TaskRun) REQUIRE n.tokens_out IS :: INTEGER;
+CREATE CONSTRAINT taskrun_cache_read FOR (n:TaskRun) REQUIRE n.cache_read IS :: INTEGER;
+CREATE CONSTRAINT taskrun_cache_write FOR (n:TaskRun) REQUIRE n.cache_write IS :: INTEGER;
 CREATE CONSTRAINT taskrun_checks_run FOR (n:TaskRun) REQUIRE n.checks_run IS :: LIST<STRING NOT NULL>;
 CREATE CONSTRAINT taskrun_at FOR (n:TaskRun) REQUIRE n.at IS :: STRING;
 CREATE CONSTRAINT taskrun_at_exists FOR (n:TaskRun) REQUIRE n.at IS NOT NULL;
@@ -201,6 +203,8 @@ CREATE CONSTRAINT audit_duration FOR (n:Audit) REQUIRE n.duration_ms IS :: INTEG
 CREATE CONSTRAINT audit_duration_exists FOR (n:Audit) REQUIRE n.duration_ms IS NOT NULL;
 CREATE CONSTRAINT audit_tokens_in FOR (n:Audit) REQUIRE n.tokens_in IS :: INTEGER;
 CREATE CONSTRAINT audit_tokens_out FOR (n:Audit) REQUIRE n.tokens_out IS :: INTEGER;
+CREATE CONSTRAINT audit_cache_read FOR (n:Audit) REQUIRE n.cache_read IS :: INTEGER;
+CREATE CONSTRAINT audit_cache_write FOR (n:Audit) REQUIRE n.cache_write IS :: INTEGER;
 CREATE CONSTRAINT audit_at FOR (n:Audit) REQUIRE n.at IS :: STRING;
 CREATE CONSTRAINT audit_at_exists FOR (n:Audit) REQUIRE n.at IS NOT NULL;
 

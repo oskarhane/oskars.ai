@@ -90,6 +90,8 @@ const baseVerdict = (overrides: Record<string, unknown> = {}): Record<string, un
   duration_ms: 60000,
   tokens_in: 4200,
   tokens_out: 1100,
+  cache_read: 3900,
+  cache_write: 300,
   ...overrides,
 })
 
@@ -174,6 +176,13 @@ test("dispatch, check-result, record, brief, and injective Symbol.id work end-to
     assert.equal(rec.status, 0, rec.stderr)
     assert.equal(rec.rows[0].completed, true)
     assert.equal(rec.rows[0].symbols_added, 2)
+
+    const stat = runRelate(vault, { args: ["--read-only=live"], stdin: script("status.cypher") })
+    const measured = stat.rows.find((r) => r.slug === "csv-bench-harness")
+    assert.equal(measured?.tokens_in, 4200, "status roll-up sums measured task tokens")
+    assert.equal(measured?.tokens_out, 1100)
+    assert.equal(measured?.cache_read, 3900, "status roll-up sums measured cache_read")
+    assert.equal(measured?.cache_write, 300)
 
     const d2 = runRelate(vault, { stdin: script("dispatch.cypher") })
     assert.equal(d2.status, 0, d2.stderr)
@@ -385,6 +394,8 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
           duration_ms: 15000,
           tokens_in: 6100,
           tokens_out: 900,
+          cache_read: 5800,
+          cache_write: 300,
           next_stage: "pr",
         },
       },
@@ -406,6 +417,7 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
     const audits = feat.rows[0].audits as Record<string, unknown>[]
     assert.equal(audits[0].harness_used, "opencode")
     assert.equal(audits[0].tokens_in, 6100)
+    assert.equal(audits[0].cache_read, 5800)
 
     const tel = runRelate(vault, { args: ["--read-only=live"], stdin: script("telemetry.cypher") })
     assert.equal(tel.rows.length, 1)
@@ -414,6 +426,10 @@ test("dynamic decisions appear in briefs, attention ignores cancelled passthroug
 
     const stat = runRelate(vault, { args: ["--read-only=live"], stdin: script("status.cypher") })
     assert.equal(stat.rows.length, 3)
+    assert.ok(
+      stat.rows.every((r) => r.tokens_in == null && r.tokens_out == null && r.cache_read == null && r.cache_write == null),
+      "status roll-up keeps runless task tokens null instead of 0",
+    )
 
     const val = runRelate(vault, { args: ["--read-only=live"], stdin: script("validate.cypher") })
     assert.deepEqual(val.rows, [], `expected valid graph, got: ${JSON.stringify(val.rows)}`)
@@ -932,6 +948,7 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     assert.equal(tel.rows[0].model_used, "test-model")
     assert.equal(tel.rows[0].harness_used, "opencode")
     assert.equal(tel.rows[0].duration_ms, 12345)
+    assert.ok(tel.rows[0].tokens_in == null, "unmeasured fast-finish audit leaves tokens_in null")
 
     const sumMdRes = spawnSync("python3", [orchPath, "summary", s1.vault, "--worktree", s1.ft], {
       cwd: repo,
@@ -940,18 +957,29 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     assert.equal(sumMdRes.status, 0, sumMdRes.stderr)
     assert.ok(sumMdRes.stdout.includes("# rbuild Summary: lean-fix"))
     assert.ok(!sumMdRes.stdout.includes("{{"))
+    assert.ok(sumMdRes.stdout.includes("n/a (unmeasured)"), "summary renders n/a instead of 0 when no run measured tokens")
     const jsonBlock = sumMdRes.stdout.match(/```json rbuild-summary\n([\s\S]*?)\n```/)
     assert.ok(jsonBlock, "rbuild summary includes fenced json rbuild-summary block for log parsers")
     const parsedSummary = JSON.parse(jsonBlock[1]) as {
       schema: string
       slug: string
       duration_ms: number
+      tokens_in: number | null
+      tokens_out: number | null
+      total_tokens: number | null
+      cache_read: number | null
+      cache_write: number | null
       models_used: string[]
       audits_count: number
     }
     assert.equal(parsedSummary.schema, "rbuild.summary.v1")
     assert.equal(parsedSummary.slug, "lean-fix")
     assert.equal(parsedSummary.duration_ms, 12345)
+    assert.ok(parsedSummary.tokens_in == null, "summary JSON keeps unmeasured tokens_in null")
+    assert.ok(parsedSummary.tokens_out == null, "summary JSON keeps unmeasured tokens_out null")
+    assert.ok(parsedSummary.total_tokens == null, "summary JSON keeps unmeasured total_tokens null")
+    assert.ok(parsedSummary.cache_read == null, "summary JSON keeps unmeasured cache_read null")
+    assert.ok(parsedSummary.cache_write == null, "summary JSON keeps unmeasured cache_write null")
     assert.deepEqual(parsedSummary.models_used, ["test-model"])
     assert.equal(parsedSummary.audits_count, 1)
 
@@ -967,6 +995,80 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     })
     assert.equal(startExplicit.status, 0, startExplicit.stderr)
     assert.equal(JSON.parse(startExplicit.stdout.trim()).branch, "team/custom-pref", "honors explicit --prefix")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("orch.py fast-finish records measured tokens and cache, rendered exactly by summary", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
+  const base = mkdtempSync(join(tmpdir(), "rbuild-fastokens-"))
+  const repo = join(base, "repo")
+  mkdirSync(repo, { recursive: true })
+
+  const git = (args: string[]) => {
+    const r = spawnSync("git", args, { cwd: repo, encoding: "utf8" })
+    assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`)
+    return r.stdout.trim()
+  }
+
+  try {
+    git(["init", "-b", "main"])
+    git(["config", "user.email", "test@example.com"])
+    git(["config", "user.name", "Test"])
+    writeFileSync(join(repo, "README.md"), "# demo\n")
+    git(["add", "README.md"])
+    git(["commit", "-m", "init"])
+
+    const start = spawnSync("python3", [orchPath, "fast-start", "token-measure"], { cwd: repo, encoding: "utf8" })
+    assert.equal(start.status, 0, start.stderr)
+    const vault = (JSON.parse(start.stdout.trim()) as { vault: string }).vault
+
+    const fin = spawnSync(
+      "python3",
+      [
+        orchPath,
+        "fast-finish",
+        vault,
+        "pass",
+        "999",
+        "Scoped",
+        "--model",
+        "m",
+        "--harness",
+        "opencode",
+        "--tokens-in",
+        "500",
+        "--tokens-out",
+        "60",
+        "--cache-read",
+        "480",
+        "--cache-write",
+        "20",
+      ],
+      { cwd: repo, encoding: "utf8" },
+    )
+    assert.equal(fin.status, 0, fin.stderr)
+
+    const sumJson = spawnSync("python3", [orchPath, "summary", vault, "--json"], { cwd: repo, encoding: "utf8" })
+    assert.equal(sumJson.status, 0, sumJson.stderr)
+    const parsed = JSON.parse(sumJson.stdout.trim()) as {
+      tokens_in: number
+      tokens_out: number
+      total_tokens: number
+      cache_read: number
+      cache_write: number
+    }
+    assert.deepEqual(
+      [parsed.tokens_in, parsed.tokens_out, parsed.total_tokens, parsed.cache_read, parsed.cache_write],
+      [500, 60, 560, 480, 20],
+    )
+
+    const sumMd = spawnSync("python3", [orchPath, "summary", vault], { cwd: repo, encoding: "utf8" })
+    assert.equal(sumMd.status, 0, sumMd.stderr)
+    assert.ok(sumMd.stdout.includes("560 (500 in / 60 out)"), "measured tokens render exactly")
+    assert.ok(sumMd.stdout.includes("500 (480 read / 20 write)"), "measured cache breakdown renders exactly")
+    assert.ok(!sumMd.stdout.includes("{{"), "no unresolved template placeholders left")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

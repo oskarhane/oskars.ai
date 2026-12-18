@@ -49,7 +49,7 @@ RETURN f.name AS slug,
            id: au.name, round: au.round, verdict: au.verdict, tests_passed: au.tests_passed,
            benchmarks_summary: au.benchmarks_summary, blocking_findings: au.blocking_findings,
            model_used: au.model_used, harness_used: au.harness_used, duration_ms: au.duration_ms,
-           tokens_in: au.tokens_in, tokens_out: au.tokens_out, at: au.at
+           tokens_in: au.tokens_in, tokens_out: au.tokens_out, cache_read: au.cache_read, cache_write: au.cache_write, at: au.at
          }
        } AS audits,
        COLLECT {

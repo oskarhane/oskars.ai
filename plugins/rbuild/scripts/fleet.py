@@ -11,9 +11,21 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from _measured import (
+    TOKEN_FLAG_KEYS,
+    TOKEN_METRIC_FIELDS,
+    format_duration,
+    format_int,
+    format_measured,
+    format_measured_pair,
+    prefer_measured,
+    sum_measured,
+)
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
 TEMPLATE_DIR = PLUGIN_ROOT / "templates"
+REPORT_FLAG_KEYS = TOKEN_FLAG_KEYS + (("--duration-ms", "duration_ms"),)
 TOOLING_RE = re.compile(
     r"\b(relate\s*1\.\d|markdown\s+vault|codec|opencode|claude\s+code|gh\s+pr\s+checks)\b", re.I
 )
@@ -812,8 +824,10 @@ def cmd_archive_feature(args):
             "task_runs": len(task_runs),
             "audits": len(audits),
             "duration_ms": sum(int(r.get("duration_ms") or 0) for r in trows),
-            "tokens_in": sum(int(r.get("tokens_in") or 0) for r in trows),
-            "tokens_out": sum(int(r.get("tokens_out") or 0) for r in trows),
+            "tokens_in": sum_measured(trows, "tokens_in"),
+            "tokens_out": sum_measured(trows, "tokens_out"),
+            "cache_read": sum_measured(trows, "cache_read"),
+            "cache_write": sum_measured(trows, "cache_write"),
         },
     }
 
@@ -891,26 +905,6 @@ def md_cell(val):
     return str(val).replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
 
 
-def format_duration(ms):
-    total_ms = max(0, int(ms or 0))
-    if total_ms == 0:
-        return "0s"
-    if total_ms < 1000:
-        return f"{total_ms}ms"
-    secs = round(total_ms / 1000)
-    hours, rem = divmod(secs, 3600)
-    mins, secs = divmod(rem, 60)
-    if hours:
-        return f"{hours}h {mins}m {secs}s"
-    if mins:
-        return f"{mins}m {secs}s"
-    return f"{secs}s"
-
-
-def format_int(n):
-    return f"{int(n or 0):,}"
-
-
 def cmd_record_report(args):
     positional = []
     opts = {}
@@ -924,12 +918,9 @@ def cmd_record_report(args):
         "--pr-number",
         "--branch",
         "--base-branch",
-        "--tokens-in",
-        "--tokens-out",
-        "--duration-ms",
         "--models",
         "--harnesses",
-    }
+    } | {flag for flag, _ in REPORT_FLAG_KEYS}
     while i < len(args):
         if args[i] in flag_keys and i + 1 < len(args):
             opts[args[i]] = args[i + 1]
@@ -1006,8 +997,6 @@ def cmd_record_report(args):
     models = set()
     harnesses = set()
     run_dur_sum = 0
-    run_tin_sum = 0
-    run_tout_sum = 0
     task_runs_count = 0
     audits_count = 0
 
@@ -1019,16 +1008,15 @@ def cmd_record_report(args):
         model_used = (row.get("model_used") or "unknown").strip() or "unknown"
         harness_used = (row.get("harness_used") or "unknown").strip() or "unknown"
         dur = max(0, int(row.get("duration_ms") or 0))
-        tin = int(row["tokens_in"]) if row.get("tokens_in") is not None else None
-        tout = int(row["tokens_out"]) if row.get("tokens_out") is not None else None
+        measured = {
+            field: int(row[field])
+            for field in TOKEN_METRIC_FIELDS
+            if row.get(field) is not None
+        }
 
         models.add(model_used)
         harnesses.add(harness_used)
         run_dur_sum += dur
-        if tin is not None:
-            run_tin_sum += tin
-        if tout is not None:
-            run_tout_sum += tout
         if kind == "audit":
             audits_count += 1
         else:
@@ -1048,8 +1036,7 @@ def cmd_record_report(args):
                 "model_used": model_used,
                 "harness_used": harness_used,
                 "duration_ms": dur,
-                "tokens_in": tin,
-                "tokens_out": tout,
+                "measured": measured,
             }
         )
 
@@ -1085,13 +1072,15 @@ def cmd_record_report(args):
             }
         )
 
-    explicit_dur = int(opts["--duration-ms"]) if "--duration-ms" in opts else (int(report["duration_ms"]) if report.get("duration_ms") is not None else None)
-    explicit_tin = int(opts["--tokens-in"]) if "--tokens-in" in opts else (int(report["tokens_in"]) if report.get("tokens_in") is not None else None)
-    explicit_tout = int(opts["--tokens-out"]) if "--tokens-out" in opts else (int(report["tokens_out"]) if report.get("tokens_out") is not None else None)
-
-    total_duration_ms = explicit_dur if explicit_dur is not None else run_dur_sum
-    total_tokens_in = explicit_tin if explicit_tin is not None else run_tin_sum
-    total_tokens_out = explicit_tout if explicit_tout is not None else run_tout_sum
+    totals = {}
+    for flag, key in REPORT_FLAG_KEYS:
+        raw = opts[flag] if flag in opts else report.get(key)
+        totals[key] = int(raw) if raw is not None else None
+    for field in TOKEN_METRIC_FIELDS:
+        if totals[field] is None:
+            totals[field] = sum_measured([r["measured"] for r in norm_telemetry], field)
+    if totals["duration_ms"] is None:
+        totals["duration_ms"] = run_dur_sum
     models_used = sorted(models)
     harnesses_used = sorted(harnesses)
 
@@ -1130,9 +1119,11 @@ def cmd_record_report(args):
             "status": ses_status,
             "started_at": now,
             "completed_at": now,
-            "duration_ms": total_duration_ms,
-            "tokens_in": total_tokens_in,
-            "tokens_out": total_tokens_out,
+            "duration_ms": totals["duration_ms"],
+            "tokens_in": totals["tokens_in"],
+            "tokens_out": totals["tokens_out"],
+            "cache_read": totals["cache_read"],
+            "cache_write": totals["cache_write"],
             "models_used": models_used,
             "harnesses_used": harnesses_used,
             "track": track,
@@ -1158,6 +1149,8 @@ def cmd_record_report(args):
         ses.duration_ms = p.session.duration_ms,
         ses.tokens_in = p.session.tokens_in,
         ses.tokens_out = p.session.tokens_out,
+        ses.cache_read = p.session.cache_read,
+        ses.cache_write = p.session.cache_write,
         ses.models_used = p.session.models_used,
         ses.harnesses_used = p.session.harnesses_used,
         ses.task_runs_count = p.session.task_runs_count,
@@ -1177,8 +1170,7 @@ def cmd_record_report(args):
           t.duration_ms = rt.duration_ms
       FOREACH (_ IN CASE WHEN rt.type IS :: STRING NOT NULL THEN [1] ELSE [] END | SET t.type = rt.type)
       FOREACH (_ IN CASE WHEN rt.review_tier_used IS :: STRING NOT NULL THEN [1] ELSE [] END | SET t.review_tier_used = rt.review_tier_used)
-      FOREACH (_ IN CASE WHEN rt.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET t.tokens_in = rt.tokens_in)
-      FOREACH (_ IN CASE WHEN rt.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET t.tokens_out = rt.tokens_out)
+      SET t += rt.measured
       MERGE (i)-[:HAS_TELEMETRY]->(t)
     )
     FOREACH (m IN p.messages |
@@ -1211,9 +1203,11 @@ def cmd_record_report(args):
                 "session_id": session_id,
                 "telemetry_recorded": len(norm_telemetry),
                 "messages_recorded": len(norm_messages),
-                "duration_ms": total_duration_ms,
-                "tokens_in": total_tokens_in,
-                "tokens_out": total_tokens_out,
+                "duration_ms": totals["duration_ms"],
+                "tokens_in": totals["tokens_in"],
+                "tokens_out": totals["tokens_out"],
+                "cache_read": totals["cache_read"],
+                "cache_write": totals["cache_write"],
                 "models_used": models_used,
                 "harnesses_used": harnesses_used,
             }
@@ -1296,8 +1290,7 @@ def cmd_summary(args):
     all_messages = []
     models_all = set()
     harnesses_all = set()
-    model_stats = {}
-
+    by_model = {}
     for iss in issues:
         st = iss.get("status") or "unknown"
         status_counts[st] = status_counts.get(st, 0) + 1
@@ -1313,22 +1306,29 @@ def cmd_summary(args):
             h = rt.get("harness_used") or "unknown"
             models_all.add(m)
             harnesses_all.add(h)
-            entry = model_stats.setdefault(m, {"runs": 0, "passes": 0, "duration_ms": 0, "tokens_in": 0, "tokens_out": 0})
-            entry["runs"] += 1
-            if rt.get("verdict") == "pass":
-                entry["passes"] += 1
-            entry["duration_ms"] += int(rt.get("duration_ms") or 0)
-            entry["tokens_in"] += int(rt.get("tokens_in") or 0)
-            entry["tokens_out"] += int(rt.get("tokens_out") or 0)
+            by_model.setdefault(m, []).append(rt)
         for bm in iss.get("messages") or []:
             all_messages.append((iss, bm))
 
-    task_runs_count = sum(1 for _, rt in all_telemetry if rt.get("kind") == "task")
-    audits_count = sum(1 for _, rt in all_telemetry if rt.get("kind") == "audit")
-    total_dur = int(data.get("total_duration_ms") or 0) or sum(int(rt.get("duration_ms") or 0) for _, rt in all_telemetry)
-    total_tin = int(data.get("total_tokens_in") or 0) or sum(int(rt.get("tokens_in") or 0) for _, rt in all_telemetry)
-    total_tout = int(data.get("total_tokens_out") or 0) or sum(int(rt.get("tokens_out") or 0) for _, rt in all_telemetry)
-    total_toks = total_tin + total_tout
+    model_stats = {
+        m: {
+            "runs": len(rts),
+            "passes": sum(1 for rt in rts if rt.get("verdict") == "pass"),
+            "duration_ms": sum(int(rt.get("duration_ms") or 0) for rt in rts),
+            **{field: sum_measured(rts, field) for field in TOKEN_METRIC_FIELDS},
+        }
+        for m, rts in by_model.items()
+    }
+
+    rows = [rt for _, rt in all_telemetry]
+    task_runs_count = sum(1 for rt in rows if rt.get("kind") == "task")
+    audits_count = sum(1 for rt in rows if rt.get("kind") == "audit")
+    total_dur = int(data.get("total_duration_ms") or 0)
+    total_tin = data.get("total_tokens_in")
+    total_tout = data.get("total_tokens_out")
+    total_cread = data.get("total_cache_read")
+    total_cwrite = data.get("total_cache_write")
+    total_toks = data.get("total_tokens")
 
     summary_obj = {
         "schema": "rfleet.summary.v1",
@@ -1346,6 +1346,8 @@ def cmd_summary(args):
         "total_tokens_in": total_tin,
         "total_tokens_out": total_tout,
         "total_tokens": total_toks,
+        "cache_read": total_cread,
+        "cache_write": total_cwrite,
         "models_used": sorted(models_all),
         "harnesses_used": sorted(harnesses_all),
         "model_breakdown": model_stats,
@@ -1384,7 +1386,7 @@ def cmd_summary(args):
             st = model_stats[m]
             rate = f"{round((st['passes'] / st['runs']) * 100)}%" if st["runs"] else "—"
             mb_lines.append(
-                f"| `{md_cell(m)}` | {st['runs']} | {rate} | {format_duration(st['duration_ms'])} | {format_int(st['tokens_in'])} | {format_int(st['tokens_out'])} |"
+                f"| `{md_cell(m)}` | {st['runs']} | {rate} | {format_duration(st['duration_ms'])} | {format_measured(st['tokens_in'])} | {format_measured(st['tokens_out'])} |"
             )
         model_breakdown_section = "\n".join(mb_lines)
     else:
@@ -1402,8 +1404,8 @@ def cmd_summary(args):
             pr_or_branch = f"[#{iss['pr_number']}]({iss['pr_url']})" if iss.get("pr_url") and iss.get("pr_number") else (iss.get("pr_url") or (f"`{iss['branch']}`" if iss.get("branch") else "—"))
             stacked_on = f"`{iss['stacked_on']}`" if iss.get("stacked_on") else "—"
             iss_dur = sum(int(s.get("duration_ms") or 0) for s in sessions) or sum(int(rt.get("duration_ms") or 0) for rt in (iss.get("telemetry") or []))
-            iss_tin = sum(int(s.get("tokens_in") or 0) for s in sessions) or sum(int(rt.get("tokens_in") or 0) for rt in (iss.get("telemetry") or []))
-            iss_tout = sum(int(s.get("tokens_out") or 0) for s in sessions) or sum(int(rt.get("tokens_out") or 0) for rt in (iss.get("telemetry") or []))
+            iss_tin = prefer_measured([sessions, iss.get("telemetry") or []], "tokens_in")
+            iss_tout = prefer_measured([sessions, iss.get("telemetry") or []], "tokens_out")
             iss_models = sorted(
                 {m for s in sessions for m in (s.get("models_used") or [])}
                 | {rt.get("model_used") for rt in (iss.get("telemetry") or []) if rt.get("model_used")}
@@ -1411,7 +1413,7 @@ def cmd_summary(args):
             models_col = ", ".join(f"`{md_cell(m)}`" for m in iss_models) if iss_models else "—"
             title_cell = f"{md_cell(iss['external_id'])}: {md_cell(iss['title'])}"
             iss_lines.append(
-                f"| {title_cell} | `{md_cell(iss['status'])}` | {md_cell(track)} | {pr_or_branch} | {stacked_on} | {format_duration(iss_dur)} | {format_int(iss_tin)} / {format_int(iss_tout)} | {models_col} |"
+                f"| {title_cell} | `{md_cell(iss['status'])}` | {md_cell(track)} | {pr_or_branch} | {stacked_on} | {format_duration(iss_dur)} | {format_measured(iss_tin)} / {format_measured(iss_tout)} | {models_col} |"
             )
         issues_table = "\n".join(iss_lines)
     else:
@@ -1473,9 +1475,8 @@ def cmd_summary(args):
         "task_runs_count": str(task_runs_count),
         "audits_count": str(audits_count),
         "total_duration": format_duration(total_dur),
-        "total_tokens": format_int(total_toks),
-        "total_tokens_in": format_int(total_tin),
-        "total_tokens_out": format_int(total_tout),
+        "total_tokens": format_measured_pair(total_tin, total_tout, "in", "out"),
+        "cached_tokens": format_measured_pair(total_cread, total_cwrite, "read", "write"),
         "models_used": ", ".join(f"`{m}`" for m in sorted(models_all)) if models_all else "—",
         "harnesses_used": ", ".join(f"`{h}`" for h in sorted(harnesses_all)) if harnesses_all else "—",
         "messages_count": str(len(all_messages)),

@@ -28,7 +28,7 @@ relate query --database "$VAULT" \
 - Always pass `--mode jsonl` and never `--timings` (0 rows = empty stdout, N rows = N JSON lines).
 - Pass values via `--param 'key=<json>'` or `--fetch-params key=<file.json>` — never string-interpolate untrusted text into Cypher.
 - Always bind every parameter a script references:
-  - `record.cypher`: always bind both `verdict` and `result` (pass `--param 'result={}'` on fail when `<INBOX>/<slug>.json` is absent).
+  - `record.cypher`: always bind both `verdict` and `result` (pass `--param 'result={}'` on fail when `<INBOX>/<slug>.json` is absent). Token fields are flat and FOREACH-guarded for every caller — `land-and-record` validates/coerces them loudly in Python first; `fast-finish` and `record-report` apply their Python-built `measured` maps via `SET x += ….measured` in their own statements.
   - `board-read.cypher`: always bind `--param 'filter={}'` (or `{"since":"...","scope":"src/csv","include_resolved":false}`).
 - **Atomicity**: Every single multi-clause Cypher statement (`MATCH ... CREATE ... SET ...;`) is already atomic in Relate — prefer one statement over multi-statement blocks whenever possible. When using `.begin` / `.commit` for multiple statements, pipe via stdin/heredoc with `.begin` and `.commit` **each on their own line** — never put Cypher on the same line as `.begin` (Relate treats the entire line as a dot-command and silently ignores the rest) and never use SQL `BEGIN;`/`COMMIT;` (syntax error, exit `6`).
 - Single-quote `--param` arguments in bash; escape literal `'` inside JSON strings as `\u0027`.

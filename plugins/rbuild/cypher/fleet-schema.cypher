@@ -47,6 +47,8 @@ CREATE CONSTRAINT session_started_at_exists FOR (n:Session) REQUIRE n.started_at
 CREATE CONSTRAINT session_completed_at FOR (n:Session) REQUIRE n.completed_at IS :: STRING;
 CREATE CONSTRAINT session_tokens_in FOR (n:Session) REQUIRE n.tokens_in IS :: INTEGER;
 CREATE CONSTRAINT session_tokens_out FOR (n:Session) REQUIRE n.tokens_out IS :: INTEGER;
+CREATE CONSTRAINT session_cache_read FOR (n:Session) REQUIRE n.cache_read IS :: INTEGER;
+CREATE CONSTRAINT session_cache_write FOR (n:Session) REQUIRE n.cache_write IS :: INTEGER;
 CREATE CONSTRAINT session_duration_ms FOR (n:Session) REQUIRE n.duration_ms IS :: INTEGER;
 CREATE CONSTRAINT session_models_used FOR (n:Session) REQUIRE n.models_used IS :: LIST<STRING NOT NULL>;
 CREATE CONSTRAINT session_harnesses_used FOR (n:Session) REQUIRE n.harnesses_used IS :: LIST<STRING NOT NULL>;
@@ -78,6 +80,8 @@ CREATE CONSTRAINT runtelemetry_duration FOR (n:RunTelemetry) REQUIRE n.duration_
 CREATE CONSTRAINT runtelemetry_duration_exists FOR (n:RunTelemetry) REQUIRE n.duration_ms IS NOT NULL;
 CREATE CONSTRAINT runtelemetry_tokens_in FOR (n:RunTelemetry) REQUIRE n.tokens_in IS :: INTEGER;
 CREATE CONSTRAINT runtelemetry_tokens_out FOR (n:RunTelemetry) REQUIRE n.tokens_out IS :: INTEGER;
+CREATE CONSTRAINT runtelemetry_cache_read FOR (n:RunTelemetry) REQUIRE n.cache_read IS :: INTEGER;
+CREATE CONSTRAINT runtelemetry_cache_write FOR (n:RunTelemetry) REQUIRE n.cache_write IS :: INTEGER;
 
 CREATE CONSTRAINT boardmessage_name FOR (n:BoardMessage) REQUIRE n.name IS UNIQUE;
 CREATE CONSTRAINT boardmessage_name_exists FOR (n:BoardMessage) REQUIRE n.name IS NOT NULL;

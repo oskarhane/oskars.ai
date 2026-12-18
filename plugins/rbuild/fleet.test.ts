@@ -314,9 +314,9 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
       fVault1,
       `CREATE (f:Feature {name: 'auth-state-machine', branch: 'feat/auth-state-machine', base_branch: 'main', track: 'standard', stage: 'pr', status: 'done', pr_url: 'https://github.com/org/repo/pull/501', pr_number: 501, external_id: 'linear:CORE-10', created_at: '2026-12-18T10:00:00Z'})
        CREATE (t:Task {name: 'impl-fsm', title: 'Implement explicit FSM', type: 'code', status: 'completed', acceptance: ['transitions tested'], test_plan: 'npm test', model_hint: 'medium', review_tier: 'targeted', failure_policy: 'retry', origin: 'planned'})
-       CREATE (r:TaskRun {name: 'impl-fsm.run-1', attempt: 1, verdict: 'pass', review_tier_used: 'targeted', failed_criteria: [], model_used: 'claude-sonnet-5-5', harness_used: 'opencode', started_at: '2026-12-18T10:01:00Z', completed_at: '2026-12-18T10:02:30Z', duration_ms: 90000, tokens_in: 42000, tokens_out: 6500, checks_run: ['npm test'], at: '2026-12-18T10:02:30Z'})
+       CREATE (r:TaskRun {name: 'impl-fsm.run-1', attempt: 1, verdict: 'pass', review_tier_used: 'targeted', failed_criteria: [], model_used: 'claude-sonnet-5-5', harness_used: 'opencode', started_at: '2026-12-18T10:01:00Z', completed_at: '2026-12-18T10:02:30Z', duration_ms: 90000, tokens_in: 42000, tokens_out: 6500, cache_read: 40000, cache_write: 2000, checks_run: ['npm test'], at: '2026-12-18T10:02:30Z'})
        CREATE (t)-[:HAS_RUN]->(r)
-       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Clean FSM & tests', model_used: 'claude-opus-4-6', harness_used: 'opencode', duration_ms: 35000, tokens_in: 18000, tokens_out: 2200, at: '2026-12-18T10:03:05Z'})
+       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Clean FSM & tests', model_used: 'claude-opus-4-6', harness_used: 'opencode', duration_ms: 35000, tokens_in: 18000, tokens_out: 2200, cache_read: 17000, cache_write: 1000, at: '2026-12-18T10:03:05Z'})
        CREATE (f)-[:HAS_AUDIT]->(au)
        CREATE (m1:Message {name: 'm-impl-fsm-1', category: 'gotcha', scope: 'src/auth', author_task: 'impl-fsm', durable: true, resolved: false, text: 'Auth middleware requires explicit token state transitions', at: '2026-12-18T10:01:40Z'})
        CREATE (m2:Message {name: 'm-impl-fsm-2', category: 'workaround', scope: 'global', author_task: 'impl-fsm', durable: false, resolved: true, resolved_by: 'impl-fsm', text: 'Cleared stale fixture cache before running auth suite', at: '2026-12-18T10:02:00Z'})
@@ -339,6 +339,8 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.equal(rep1.duration_ms, 125000)
     assert.equal(rep1.tokens_in, 60000)
     assert.equal(rep1.tokens_out, 8700)
+    assert.equal(rep1.cache_read, 57000, "record-report sums measured cache_read across runs")
+    assert.equal(rep1.cache_write, 3000)
     assert.deepEqual(rep1.models_used, ["claude-opus-4-6", "claude-sonnet-5-5"])
 
     const w2 = runFleet(["claim-slots", fleetVault, "main"])
@@ -363,7 +365,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     runRelate(
       fVault2,
       `CREATE (f:Feature {name: 'auth-refresh-stack', branch: 'feat/auth-refresh-stack', base_branch: 'feat/auth-state-machine', track: 'fast', stage: 'pr', status: 'done', pr_url: 'https://github.com/org/repo/pull/502', pr_number: 502, external_id: 'linear:CORE-11', created_at: '2026-12-18T10:05:00Z'})
-       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Fast track green', model_used: 'claude-sonnet-5-5', harness_used: 'opencode', duration_ms: 45000, tokens_in: 22000, tokens_out: 3100, at: '2026-12-18T10:06:00Z'})
+       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Fast track green', model_used: 'claude-sonnet-5-5', harness_used: 'opencode', duration_ms: 45000, tokens_in: 22000, tokens_out: 3100, cache_read: 21000, cache_write: 1000, at: '2026-12-18T10:06:00Z'})
        CREATE (f)-[:HAS_AUDIT]->(au);`,
     )
     runFleet([
@@ -391,6 +393,8 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.equal(summaryJson.total_duration_ms, 170000)
     assert.equal(summaryJson.total_tokens_in, 82000)
     assert.equal(summaryJson.total_tokens_out, 11800)
+    assert.equal(summaryJson.cache_read, 78000, "fleet summary sums measured cache_read")
+    assert.equal(summaryJson.cache_write, 4000)
     assert.equal(summaryJson.messages_count, 2)
     assert.deepEqual(summaryJson.models_used, ["claude-opus-4-6", "claude-sonnet-5-5"])
 
@@ -414,6 +418,8 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.ok(md.includes("claude-sonnet-5-5") && md.includes("claude-opus-4-6"), "models appear in breakdown")
     assert.ok(md.includes("linear:CORE-11") && md.includes("linear:CORE-10"), "stacked chain and issues rendered")
     assert.ok(md.includes("2m 50s"), "formatted total duration rendered")
+    assert.ok(md.includes("93,800 (82,000 in / 11,800 out)"), "measured fleet tokens render exactly")
+    assert.ok(md.includes("82,000 (78,000 read / 4,000 write)"), "measured fleet cache breakdown renders exactly")
     assert.ok(!md.includes("{{"), "no unresolved template placeholders left")
     const fleetJsonBlock = md.match(/```json rfleet-summary\n([\s\S]*?)\n```/)
     assert.ok(fleetJsonBlock, "rfleet summary includes fenced json rfleet-summary block for log parsers")
@@ -421,6 +427,62 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.equal(parsedFleet.schema, "rfleet.summary.v1")
     assert.equal(parsedFleet.batch, "batch-3")
     assert.equal(parsedFleet.messages_count, 2)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("fleet record-report and summary keep unmeasured tokens null instead of 0", { skip: !hasTools }, () => {
+  const base = mkdtempSync(join(tmpdir(), "rfleet-null-"))
+  const gc = join(base, "git-common")
+  const fleetVault = join(gc, "rbuild", "_fleet", "batch-null", "vault")
+  const featDir = join(gc, "rbuild", "tokenless-fix")
+  const fVault = join(featDir, "vault")
+  mkdirSync(featDir, { recursive: true })
+
+  try {
+    runRelate(
+      fleetVault,
+      readFileSync(join(cypherDir, "fleet-schema.cypher"), "utf8"),
+      ["--snapshot-format", "markdown", "--markdown-body-properties", readFileSync(join(cypherDir, "fleet-body-properties.txt"), "utf8").trim()],
+    )
+    runRelate(
+      fleetVault,
+      `CREATE (b:Batch {name: 'batch-null', source: 'github:oskarhane/oskars.ai', max_parallel: 10, limit: 20, status: 'active', created_at: '2026-12-18T09:00:00Z'})
+       CREATE (i:Issue {name: 'iss-null-1', external_id: 'github:oskarhane/oskars.ai#32', tracker: 'github', title: 'Token counts report 0', url: 'https://github.com/oskarhane/oskars.ai/issues/32', priority: 2, predicted_paths: [], status: 'claimed', at: '2026-12-18T09:00:00Z'})
+       CREATE (b)-[:CONTAINS]->(i);`,
+    )
+
+    runRelate(
+      fVault,
+      readFileSync(join(cypherDir, "schema.cypher"), "utf8"),
+      ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS],
+    )
+    runRelate(
+      fVault,
+      `CREATE (f:Feature {name: 'tokenless-fix', branch: 'oskar/tokenless-fix', base_branch: 'main', track: 'fast', stage: 'pr', status: 'done', external_id: 'github:oskarhane/oskars.ai#32', created_at: '2026-12-18T10:00:00Z'})
+       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Green without token telemetry', model_used: 'glm-5-3', harness_used: 'opencode', duration_ms: 45000, at: '2026-12-18T10:06:00Z'})
+       CREATE (f)-[:HAS_AUDIT]->(au);`,
+    )
+
+    const rep = runFleet(["record-report", fleetVault, "iss-null-1", fVault, "--session-id", "ses_null", "--status", "pr_open"])
+    assert.ok(rep.tokens_in == null, "record-report reports null token totals when nothing was measured")
+    assert.ok(rep.tokens_out == null)
+    assert.ok(rep.cache_read == null)
+    assert.ok(rep.cache_write == null)
+
+    const summaryJson = runFleet(["summary", fleetVault, "--json"])
+    assert.ok(summaryJson.total_tokens_in == null, "fleet summary JSON keeps unmeasured tokens null")
+    assert.ok(summaryJson.total_tokens_out == null)
+    assert.ok(summaryJson.total_tokens == null)
+    assert.ok(summaryJson.cache_read == null, "fleet summary JSON keeps unmeasured cache null")
+    assert.ok(summaryJson.cache_write == null)
+
+    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8" })
+    assert.equal(mdRes.status, 0, mdRes.stderr)
+    assert.ok(mdRes.stdout.includes("n/a (unmeasured)"), "fleet summary renders n/a instead of 0")
+    assert.ok(mdRes.stdout.includes("n/a / n/a"), "per-issue token columns render n/a")
+    assert.ok(!mdRes.stdout.includes("{{"), "no unresolved template placeholders left")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

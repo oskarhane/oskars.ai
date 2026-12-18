@@ -52,6 +52,8 @@ CREATE (n)-[:HAS_RUN]->(run:TaskRun {
 })
 FOREACH (_ IN CASE WHEN v.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET run.tokens_in = v.tokens_in)
 FOREACH (_ IN CASE WHEN v.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET run.tokens_out = v.tokens_out)
+FOREACH (_ IN CASE WHEN v.cache_read IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET run.cache_read = v.cache_read)
+FOREACH (_ IN CASE WHEN v.cache_write IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET run.cache_write = v.cache_write)
 WITH n, v, outputs, attempt, missing, invalid, ok, run, symbols,
      COLLECT { MATCH (n)-[:OUTPUT]->(f:Field) RETURN f } AS out_fields
 FOREACH (f IN CASE WHEN ok THEN out_fields ELSE [] END |

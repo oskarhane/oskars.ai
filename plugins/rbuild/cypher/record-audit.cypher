@@ -23,6 +23,8 @@ CREATE (f)-[:HAS_AUDIT]->(au:Audit {
 })
 FOREACH (_ IN CASE WHEN a.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET au.tokens_in = a.tokens_in)
 FOREACH (_ IN CASE WHEN a.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET au.tokens_out = a.tokens_out)
+FOREACH (_ IN CASE WHEN a.cache_read IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET au.cache_read = a.cache_read)
+FOREACH (_ IN CASE WHEN a.cache_write IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET au.cache_write = a.cache_write)
 WITH f, au, a
 OPTIONAL MATCH (f)-[:FROM_INPUT]->(inp:Input)
 WITH f, au, a, collect(DISTINCT inp) AS inputs

@@ -10,6 +10,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from _measured import TOKEN_FLAG_KEYS, TOKEN_METRIC_FIELDS, add_measured, format_duration, format_int, format_measured, format_measured_pair, sum_measured
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
 TEMPLATE_DIR = PLUGIN_ROOT / "templates"
@@ -181,6 +183,10 @@ def cmd_land_and_record(args):
     feature = Path(wt).resolve().name
     task_branch = f"rbuild/{feature}/{slug}"
     verdict = json.loads(Path(verdict_file).read_text(encoding="utf-8"))
+    for field in TOKEN_METRIC_FIELDS:
+        value = verdict.get(field)
+        if value is not None:
+            verdict[field] = max(0, int(value))
     result_file = Path(inbox) / f"{slug}.json"
     has_result = result_file.exists() and result_file.stat().st_size > 0
 
@@ -911,9 +917,13 @@ def detect_harness_name():
     return "unknown"
 
 
+FAST_FINISH_INT_FLAGS = dict(TOKEN_FLAG_KEYS)
+
+
 def cmd_fast_finish(args):
     model = None
     harness = None
+    measured = {}
     positional = []
     i = 0
     while i < len(args):
@@ -923,12 +933,15 @@ def cmd_fast_finish(args):
         elif args[i] == "--harness" and i + 1 < len(args):
             harness = args[i + 1]
             i += 2
+        elif args[i] in FAST_FINISH_INT_FLAGS and i + 1 < len(args):
+            measured[FAST_FINISH_INT_FLAGS[args[i]]] = max(0, int(args[i + 1]))
+            i += 2
         else:
             positional.append(args[i])
             i += 1
     if len(positional) < 4:
         raise RuntimeError(
-            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>]"
+            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>] [--tokens-in <n>] [--tokens-out <n>] [--cache-read <n>] [--cache-write <n>]"
         )
     vault = Path(positional[0])
     verdict = positional[1]
@@ -959,6 +972,7 @@ def cmd_fast_finish(args):
       at: p.at
     })
     CREATE (f)-[:HAS_AUDIT]->(na)
+    SET na += p.measured
     WITH f, na
     OPTIONAL MATCH (f)-[:FROM_INPUT]->(inp:Input)
     WITH f, na, collect(DISTINCT inp) AS inputs
@@ -977,6 +991,7 @@ def cmd_fast_finish(args):
                 "model_used": model or os.environ.get("RBUILD_MODEL") or "default",
                 "harness_used": harness or detect_harness_name(),
                 "duration_ms": duration_ms,
+                "measured": measured,
                 "at": now,
             }
         },
@@ -984,26 +999,6 @@ def cmd_fast_finish(args):
     if rc != 0 or not rows:
         raise RuntimeError(f"fast-finish failed: {err or 'no Feature node found'}")
     print(json.dumps(rows[0]))
-
-
-def format_duration(ms):
-    total_ms = max(0, int(ms or 0))
-    if total_ms == 0:
-        return "0s"
-    if total_ms < 1000:
-        return f"{total_ms}ms"
-    secs = round(total_ms / 1000)
-    hours, rem = divmod(secs, 3600)
-    mins, secs = divmod(rem, 60)
-    if hours:
-        return f"{hours}h {mins}m {secs}s"
-    if mins:
-        return f"{mins}m {secs}s"
-    return f"{secs}s"
-
-
-def format_int(n):
-    return f"{int(n or 0):,}"
 
 
 def cmd_summary(args):
@@ -1060,8 +1055,11 @@ def cmd_summary(args):
     models = sorted({r["model_used"] for r in trows if r.get("model_used")})
     harnesses = sorted({r["harness_used"] for r in trows if r.get("harness_used")})
     total_dur = sum(int(r.get("duration_ms") or 0) for r in trows)
-    total_tin = sum(int(r.get("tokens_in") or 0) for r in trows)
-    total_tout = sum(int(r.get("tokens_out") or 0) for r in trows)
+    total_tin = sum_measured(trows, "tokens_in")
+    total_tout = sum_measured(trows, "tokens_out")
+    total_tokens = add_measured(total_tin, total_tout)
+    total_cread = sum_measured(trows, "cache_read")
+    total_cwrite = sum_measured(trows, "cache_write")
     task_runs = [r for r in trows if r.get("kind") == "task"]
     audits = feat.get("audits") or []
     decisions = feat.get("decisions") or []
@@ -1083,7 +1081,9 @@ def cmd_summary(args):
         "duration_ms": total_dur,
         "tokens_in": total_tin,
         "tokens_out": total_tout,
-        "total_tokens": total_tin + total_tout,
+        "total_tokens": total_tokens,
+        "cache_read": total_cread,
+        "cache_write": total_cwrite,
         "models_used": models,
         "harnesses_used": harnesses,
         "task_runs_count": len(task_runs),
@@ -1154,9 +1154,8 @@ def cmd_summary(args):
         "task_runs_count": str(len(task_runs)),
         "audits_count": str(len(audits)),
         "total_duration": format_duration(total_dur),
-        "total_tokens": format_int(total_tin + total_tout),
-        "total_tokens_in": format_int(total_tin),
-        "total_tokens_out": format_int(total_tout),
+        "total_tokens": format_measured_pair(total_tin, total_tout, "in", "out"),
+        "cached_tokens": format_measured_pair(total_cread, total_cwrite, "read", "write"),
         "models_used": ", ".join(f"`{m}`" for m in models) if models else "—",
         "harnesses_used": ", ".join(f"`{h}`" for h in harnesses) if harnesses else "—",
         "messages_count": str(len(mrows)),
