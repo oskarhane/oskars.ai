@@ -983,15 +983,53 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     assert.deepEqual(parsedSummary.models_used, ["test-model"])
     assert.equal(parsedSummary.audits_count, 1)
 
-    const startTok = spawnSync("python3", [orchPath, "fast-start", "token-measure"], { cwd: repo, encoding: "utf8" })
-    assert.equal(startTok.status, 0, startTok.stderr)
-    const tokVault = (JSON.parse(startTok.stdout.trim()) as { vault: string }).vault
-    const finTok = spawnSync(
+    git(["branch", "dev/one"])
+    git(["branch", "dev/two"])
+    const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, encoding: "utf8" })
+    assert.equal(startDom.status, 0, startDom.stderr)
+    assert.equal(JSON.parse(startDom.stdout.trim()).branch, "dev/dom-prefix", "picks dominant git branch prefix")
+
+    const startExplicit = spawnSync("python3", [orchPath, "fast-start", "custom-pref", "--prefix", "team"], {
+      cwd: repo,
+      encoding: "utf8",
+    })
+    assert.equal(startExplicit.status, 0, startExplicit.stderr)
+    assert.equal(JSON.parse(startExplicit.stdout.trim()).branch, "team/custom-pref", "honors explicit --prefix")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("orch.py fast-finish records measured tokens and cache, rendered exactly by summary", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
+  const base = mkdtempSync(join(tmpdir(), "rbuild-fastokens-"))
+  const repo = join(base, "repo")
+  mkdirSync(repo, { recursive: true })
+
+  const git = (args: string[]) => {
+    const r = spawnSync("git", args, { cwd: repo, encoding: "utf8" })
+    assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`)
+    return r.stdout.trim()
+  }
+
+  try {
+    git(["init", "-b", "main"])
+    git(["config", "user.email", "test@example.com"])
+    git(["config", "user.name", "Test"])
+    writeFileSync(join(repo, "README.md"), "# demo\n")
+    git(["add", "README.md"])
+    git(["commit", "-m", "init"])
+
+    const start = spawnSync("python3", [orchPath, "fast-start", "token-measure"], { cwd: repo, encoding: "utf8" })
+    assert.equal(start.status, 0, start.stderr)
+    const vault = (JSON.parse(start.stdout.trim()) as { vault: string }).vault
+
+    const fin = spawnSync(
       "python3",
       [
         orchPath,
         "fast-finish",
-        tokVault,
+        vault,
         "pass",
         "999",
         "Scoped",
@@ -1010,10 +1048,11 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
       ],
       { cwd: repo, encoding: "utf8" },
     )
-    assert.equal(finTok.status, 0, finTok.stderr)
-    const sumTokJson = spawnSync("python3", [orchPath, "summary", tokVault, "--json"], { cwd: repo, encoding: "utf8" })
-    assert.equal(sumTokJson.status, 0, sumTokJson.stderr)
-    const tokJson = JSON.parse(sumTokJson.stdout.trim()) as {
+    assert.equal(fin.status, 0, fin.stderr)
+
+    const sumJson = spawnSync("python3", [orchPath, "summary", vault, "--json"], { cwd: repo, encoding: "utf8" })
+    assert.equal(sumJson.status, 0, sumJson.stderr)
+    const parsed = JSON.parse(sumJson.stdout.trim()) as {
       tokens_in: number
       tokens_out: number
       total_tokens: number
@@ -1021,26 +1060,15 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
       cache_write: number
     }
     assert.deepEqual(
-      [tokJson.tokens_in, tokJson.tokens_out, tokJson.total_tokens, tokJson.cache_read, tokJson.cache_write],
+      [parsed.tokens_in, parsed.tokens_out, parsed.total_tokens, parsed.cache_read, parsed.cache_write],
       [500, 60, 560, 480, 20],
     )
-    const sumTokMd = spawnSync("python3", [orchPath, "summary", tokVault], { cwd: repo, encoding: "utf8" })
-    assert.equal(sumTokMd.status, 0, sumTokMd.stderr)
-    assert.ok(sumTokMd.stdout.includes("560 (500 in / 60 out)"), "measured tokens render exactly")
-    assert.ok(sumTokMd.stdout.includes("500 (480 read / 20 write)"), "measured cache breakdown renders exactly")
 
-    git(["branch", "dev/one"])
-    git(["branch", "dev/two"])
-    const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, encoding: "utf8" })
-    assert.equal(startDom.status, 0, startDom.stderr)
-    assert.equal(JSON.parse(startDom.stdout.trim()).branch, "dev/dom-prefix", "picks dominant git branch prefix")
-
-    const startExplicit = spawnSync("python3", [orchPath, "fast-start", "custom-pref", "--prefix", "team"], {
-      cwd: repo,
-      encoding: "utf8",
-    })
-    assert.equal(startExplicit.status, 0, startExplicit.stderr)
-    assert.equal(JSON.parse(startExplicit.stdout.trim()).branch, "team/custom-pref", "honors explicit --prefix")
+    const sumMd = spawnSync("python3", [orchPath, "summary", vault], { cwd: repo, encoding: "utf8" })
+    assert.equal(sumMd.status, 0, sumMd.stderr)
+    assert.ok(sumMd.stdout.includes("560 (500 in / 60 out)"), "measured tokens render exactly")
+    assert.ok(sumMd.stdout.includes("500 (480 read / 20 write)"), "measured cache breakdown renders exactly")
+    assert.ok(!sumMd.stdout.includes("{{"), "no unresolved template placeholders left")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

@@ -5,6 +5,16 @@ import os
 import sys
 
 
+def fold_usage(usage):
+    tokens_in = int(usage.get("input_tokens") or 0)
+    tokens_in += int(usage.get("cache_creation_input_tokens") or 0)
+    tokens_in += int(usage.get("cache_read_input_tokens") or 0)
+    tokens_out = int(usage.get("output_tokens") or 0)
+    cache_read = int(usage.get("cache_read_input_tokens") or 0)
+    cache_write = int(usage.get("cache_creation_input_tokens") or 0)
+    return tokens_in, tokens_out, cache_read, cache_write
+
+
 def sum_transcript(path):
     tokens_in = 0
     tokens_out = 0
@@ -27,13 +37,11 @@ def sum_transcript(path):
                 if mid in seen:
                     continue
                 seen.add(mid)
-            usage = msg.get("usage") or {}
-            tokens_in += int(usage.get("input_tokens") or 0)
-            tokens_in += int(usage.get("cache_creation_input_tokens") or 0)
-            tokens_in += int(usage.get("cache_read_input_tokens") or 0)
-            tokens_out += int(usage.get("output_tokens") or 0)
-            cache_read += int(usage.get("cache_read_input_tokens") or 0)
-            cache_write += int(usage.get("cache_creation_input_tokens") or 0)
+            line_in, line_out, line_read, line_write = fold_usage(msg.get("usage") or {})
+            tokens_in += line_in
+            tokens_out += line_out
+            cache_read += line_read
+            cache_write += line_write
     return tokens_in, tokens_out, cache_read, cache_write
 
 
@@ -47,13 +55,10 @@ def find_transcript(agent_id, transcript_path, cwd):
                     return candidate
         if cwd:
             munged = cwd.replace("/", "-").replace(".", "-").replace("_", "-")
-            for pattern in (
-                os.path.expanduser(f"~/.claude/projects/{munged}/**/{name}"),
-                os.path.expanduser(f"~/.claude/projects/**/{name}"),
-            ):
-                for candidate in glob.glob(pattern, recursive=True):
-                    if os.path.isfile(candidate):
-                        return candidate
+            pattern = os.path.expanduser(f"~/.claude/projects/{munged}/**/{name}")
+            for candidate in glob.glob(pattern, recursive=True):
+                if os.path.isfile(candidate):
+                    return candidate
     return None
 
 
@@ -74,14 +79,9 @@ def main():
     if transcript:
         tokens_in, tokens_out, cache_read, cache_write = sum_transcript(transcript)
     elif usage.get("input_tokens") is not None:
-        tokens_in = int(usage.get("input_tokens") or 0)
-        tokens_in += int(usage.get("cache_creation_input_tokens") or 0)
-        tokens_in += int(usage.get("cache_read_input_tokens") or 0)
-        tokens_out = int(usage.get("output_tokens") or 0)
-        cache_read = int(usage.get("cache_read_input_tokens") or 0)
-        cache_write = int(usage.get("cache_creation_input_tokens") or 0)
+        tokens_in, tokens_out, cache_read, cache_write = fold_usage(usage)
     else:
-        tokens_in = tokens_out = None
+        tokens_in = tokens_out = cache_read = cache_write = None
     if tokens_in is None or (tokens_in == 0 and tokens_out == 0):
         return 0
     line = f"rbuild subagent usage: tokens_in={tokens_in} tokens_out={tokens_out} cache_read={cache_read} cache_write={cache_write}"

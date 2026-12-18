@@ -132,7 +132,10 @@ const plugin: Plugin.Plugin = {
           } catch {
             return { content: `unknown session ${sessionID} — no usage recorded` }
           }
-          const t = info.tokens ?? { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+          if (!info.tokens) {
+            return { content: `session ${sessionID} has no usage recorded — omit token fields` }
+          }
+          const t = info.tokens
           const tokensIn = t.input + t.cache.read + t.cache.write
           const tokensOut = t.output + t.reasoning
           const model = info.model ? `${info.model.providerID}/${info.model.id}` : "unknown"
@@ -143,12 +146,12 @@ const plugin: Plugin.Plugin = {
             total_tokens: tokensIn + tokensOut,
             cache_read: t.cache.read,
             cache_write: t.cache.write,
-            cost: info.cost ?? 0,
+            cost: info.cost,
             model,
           }
           return {
             output,
-            content: `tokens_in=${tokensIn} tokens_out=${tokensOut} total_tokens=${tokensIn + tokensOut} cache_read=${t.cache.read} cache_write=${t.cache.write} cost=${info.cost ?? 0} model=${model}`,
+            content: `tokens_in=${tokensIn} tokens_out=${tokensOut} total_tokens=${tokensIn + tokensOut} cache_read=${t.cache.read} cache_write=${t.cache.write} cost=${info.cost} model=${model}`,
           }
         },
       })

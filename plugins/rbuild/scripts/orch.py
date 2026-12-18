@@ -911,13 +911,18 @@ def detect_harness_name():
     return "unknown"
 
 
+FAST_FINISH_INT_FLAGS = {
+    "--tokens-in": "tokens_in",
+    "--tokens-out": "tokens_out",
+    "--cache-read": "cache_read",
+    "--cache-write": "cache_write",
+}
+
+
 def cmd_fast_finish(args):
     model = None
     harness = None
-    tokens_in = None
-    tokens_out = None
-    cache_read = None
-    cache_write = None
+    measured = {}
     positional = []
     i = 0
     while i < len(args):
@@ -927,17 +932,8 @@ def cmd_fast_finish(args):
         elif args[i] == "--harness" and i + 1 < len(args):
             harness = args[i + 1]
             i += 2
-        elif args[i] == "--tokens-in" and i + 1 < len(args):
-            tokens_in = max(0, int(args[i + 1]))
-            i += 2
-        elif args[i] == "--tokens-out" and i + 1 < len(args):
-            tokens_out = max(0, int(args[i + 1]))
-            i += 2
-        elif args[i] == "--cache-read" and i + 1 < len(args):
-            cache_read = max(0, int(args[i + 1]))
-            i += 2
-        elif args[i] == "--cache-write" and i + 1 < len(args):
-            cache_write = max(0, int(args[i + 1]))
+        elif args[i] in FAST_FINISH_INT_FLAGS and i + 1 < len(args):
+            measured[FAST_FINISH_INT_FLAGS[args[i]]] = max(0, int(args[i + 1]))
             i += 2
         else:
             positional.append(args[i])
@@ -975,10 +971,7 @@ def cmd_fast_finish(args):
       at: p.at
     })
     CREATE (f)-[:HAS_AUDIT]->(na)
-    FOREACH (_ IN CASE WHEN p.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.tokens_in = p.tokens_in)
-    FOREACH (_ IN CASE WHEN p.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.tokens_out = p.tokens_out)
-    FOREACH (_ IN CASE WHEN p.cache_read IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.cache_read = p.cache_read)
-    FOREACH (_ IN CASE WHEN p.cache_write IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.cache_write = p.cache_write)
+    SET na += p.measured
     WITH f, na
     OPTIONAL MATCH (f)-[:FROM_INPUT]->(inp:Input)
     WITH f, na, collect(DISTINCT inp) AS inputs
@@ -997,10 +990,7 @@ def cmd_fast_finish(args):
                 "model_used": model or os.environ.get("RBUILD_MODEL") or "default",
                 "harness_used": harness or detect_harness_name(),
                 "duration_ms": duration_ms,
-                "tokens_in": tokens_in,
-                "tokens_out": tokens_out,
-                "cache_read": cache_read,
-                "cache_write": cache_write,
+                "measured": measured,
                 "at": now,
             }
         },
@@ -1030,20 +1020,18 @@ def format_int(n):
     return f"{int(n or 0):,}"
 
 
-def format_tokens_cell(tokens_in, tokens_out):
-    if tokens_in is None and tokens_out is None:
-        return "n/a (unmeasured)"
-    tin = format_int(tokens_in) if tokens_in is not None else "n/a"
-    tout = format_int(tokens_out) if tokens_out is not None else "n/a"
-    return f"{format_int((tokens_in or 0) + (tokens_out or 0))} ({tin} in / {tout} out)"
+def format_measured(v):
+    return "n/a" if v is None else format_int(v)
 
 
-def format_cache_cell(cache_read, cache_write):
-    if cache_read is None and cache_write is None:
+def format_measured_pair(a, b, label_a, label_b):
+    if a is None and b is None:
         return "n/a (unmeasured)"
-    cread = format_int(cache_read) if cache_read is not None else "n/a"
-    cwrite = format_int(cache_write) if cache_write is not None else "n/a"
-    return f"{format_int((cache_read or 0) + (cache_write or 0))} ({cread} read / {cwrite} write)"
+    return f"{format_int(add_measured(a, b))} ({format_measured(a)} {label_a} / {format_measured(b)} {label_b})"
+
+
+def add_measured(a, b):
+    return None if a is None and b is None else (a or 0) + (b or 0)
 
 
 def sum_measured(rows, field):
@@ -1107,7 +1095,7 @@ def cmd_summary(args):
     total_dur = sum(int(r.get("duration_ms") or 0) for r in trows)
     total_tin = sum_measured(trows, "tokens_in")
     total_tout = sum_measured(trows, "tokens_out")
-    total_tokens = None if total_tin is None and total_tout is None else (total_tin or 0) + (total_tout or 0)
+    total_tokens = add_measured(total_tin, total_tout)
     total_cread = sum_measured(trows, "cache_read")
     total_cwrite = sum_measured(trows, "cache_write")
     task_runs = [r for r in trows if r.get("kind") == "task"]
@@ -1204,8 +1192,8 @@ def cmd_summary(args):
         "task_runs_count": str(len(task_runs)),
         "audits_count": str(len(audits)),
         "total_duration": format_duration(total_dur),
-        "total_tokens": format_tokens_cell(total_tin, total_tout),
-        "cached_tokens": format_cache_cell(total_cread, total_cwrite),
+        "total_tokens": format_measured_pair(total_tin, total_tout, "in", "out"),
+        "cached_tokens": format_measured_pair(total_cread, total_cwrite, "read", "write"),
         "models_used": ", ".join(f"`{m}`" for m in models) if models else "—",
         "harnesses_used": ", ".join(f"`{h}`" for h in harnesses) if harnesses else "—",
         "messages_count": str(len(mrows)),
