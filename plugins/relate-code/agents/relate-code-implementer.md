@@ -26,10 +26,11 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
 
 ## ENGINEERING BAR (MANDATORY)
 
-1. **Direct, elegant, no gratuitous abstraction**: Implement in the most fitting, straightforward way. **Always prefer no abstraction unless keeping it direct is genuinely awkward.** No speculative interfaces, wrapper layers, extra enums/state machines, feature flags, or options that no acceptance criterion requires.
-2. **ZERO narrative code comments**: Write clear, self-explanatory code — do **not** add inline/explanatory comments (`// ...`, `# ...`, `/* ... */`) or verbose multi-line doc comments (`///`) on private/internal functions. Keep comments **ONLY** for compiler/linter directives (`#[allow(...)]`, `// eslint-disable-...`) or terse 1-line public API docstrings where the repo explicitly mandates them. **Before committing, scan `git -C <worktree> diff` and strip every narrative comment you added.**
-3. **Respect priorities and decisions**: Your brief carries `priorities` (e.g. correctness, memory, performance) and active `decisions`. Honor them without over-engineering.
-4. **Always work inside `<worktree>`**: Never edit, commit, or run destructive commands in the main checkout or any worktree other than `<worktree>` (on 1-task features, `<worktree>` is `<FT>`).
+1. **Direct, elegant, no gratuitous abstraction**: Implement in the most fitting, straightforward way. **Always prefer no abstraction unless keeping it direct is genuinely awkward.** No speculative interfaces, wrapper layers, feature flags, or options that no acceptance criterion requires.
+2. **Forbid implicit state machines**: Never encode lifecycle, protocol, or mode states via combinations of booleans, nullable/optional fields, or scattered conditionals. Whenever code has state transitions, model an **explicit state machine** (typed state enum/tagged union + explicit transitions) and write unit tests covering its valid and invalid transitions.
+3. **ZERO narrative code comments**: Write clear, self-explanatory code — do **not** add inline/explanatory comments (`// ...`, `# ...`, `/* ... */`) or verbose multi-line doc comments (`///`) on private/internal functions. Keep comments **ONLY** for compiler/linter directives (`#[allow(...)]`, `// eslint-disable-...`) or terse 1-line public API docstrings where the repo explicitly mandates them. **Before committing, scan `git -C <worktree> diff` and strip every narrative comment you added.**
+4. **Respect priorities and decisions**: Your brief carries `priorities` (e.g. correctness, memory, performance) and active `decisions`. Honor them without over-engineering.
+5. **Always work inside `<worktree>`**: Never edit, commit, or run destructive commands in the main checkout or any worktree other than `<worktree>` (on 1-task features, `<worktree>` is `<FT>`).
 
 ## VAULT CONCURRENCY RULES
 

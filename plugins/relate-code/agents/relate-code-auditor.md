@@ -59,12 +59,13 @@ Read the full accumulated diff (`git -C <FT> diff <BASE>...HEAD`) and verify end
 ## STEP 3: MAINTAINABILITY & ENGINEERING BAR AUDIT
 
 Proportion your scrutiny to `Feature.track` (`fast` stays lean and surgical; `standard` gets full structural scrutiny), while always enforcing:
-1. **Direct, elegant implementation — no gratuitous abstraction**: Block on unnecessary wrappers, thin indirection layers, speculative generics/options, or over-engineering where a direct implementation is cleaner. **Never ask for a heavier abstraction, extra enum/state machine, or unrequested refactor.**
-2. **Zero narrative comments**: Scan added `+` lines in `git diff <BASE>...HEAD` for narrative/inline comments (`//`, `#`, `/*`) and verbose internal `///` prose; block if the diff introduces explanatory comments (allow only compiler/linter directives and short repo-mandated public API docstrings).
-3. **Cross-task seams & duplication**: Catch duplication or near-miss helpers built independently across separate tasks; flag where one shared helper should own logic (3+ copies) or where an interface was bent awkwardly across tasks.
-4. **Structural health**: Flag files crossing ~1000 lines without compelling reason, spaghetti conditionals bolted into existing flows, feature logic leaking into shared paths, type-safety regressions (`any`/unsafe casts), or non-atomic state updates.
-5. **Test & benchmark quality**: Confirm tests verify real behavior and edge cases that matter for this feature — not brittle tautologies.
-6. **Strict fail bar (no ceremony or scope-creep blockers)**: NEVER block for unrequested scope expansions, unrequested ADR/changelog/doc ceremony not asked for by the spec, or style/naming preferences. If tests/E2E pass, code is direct and comment-clean, and spec acceptance is met → **PASS**.
+1. **Direct, elegant implementation — no gratuitous abstraction**: Block on unnecessary wrappers, thin indirection layers, speculative generics/options, or over-engineering where a direct implementation is cleaner. **Never ask for speculative wrappers or unrequested refactors.**
+2. **Explicit state machines, never implicit**: Block if lifecycle/protocol/mode states are encoded implicitly through tangled booleans, nullable/optional field combinations, or scattered flags instead of an **explicit state machine** (typed state enum/tagged union + explicit transitions), or if an explicit state machine lacks tests covering its valid and invalid transitions.
+3. **Zero narrative comments**: Scan added `+` lines in `git diff <BASE>...HEAD` for narrative/inline comments (`//`, `#`, `/*`) and verbose internal `///` prose; block if the diff introduces explanatory comments (allow only compiler/linter directives and short repo-mandated public API docstrings).
+4. **Cross-task seams & duplication**: Catch duplication or near-miss helpers built independently across separate tasks; flag where one shared helper should own logic (3+ copies) or where an interface was bent awkwardly across tasks.
+5. **Structural health**: Flag files crossing ~1000 lines without compelling reason, spaghetti conditionals bolted into existing flows, feature logic leaking into shared paths, type-safety regressions (`any`/unsafe casts), or non-atomic state updates.
+6. **Test & benchmark quality**: Confirm tests verify real behavior, state-machine transitions, and edge cases that matter for this feature — not brittle tautologies.
+7. **Strict fail bar (no ceremony or scope-creep blockers)**: NEVER block for unrequested scope expansions, unrequested ADR/changelog/doc ceremony not asked for by the spec, or style/naming preferences. If tests/E2E pass, state machines are explicit & tested, code is direct and comment-clean, and spec acceptance is met → **PASS**.
 
 ## OUTPUT FORMAT
 

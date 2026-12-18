@@ -25,7 +25,7 @@ relate query --database "$VAULT" \
   < <plugin>/cypher/schema.cypher
 ```
 
-Markdown body properties keep long prose readable as Markdown body / `##` sections while every structured property remains queryable in Cypher. **Every node label in the ontology uses `name` as its unique primary key** (`Feature.name`, `Input.name`, `Design.name`, `FeatureSpec.name`, `Acceptance.name`, `Decision.name`, `Task.name`, `Field.name`, `TaskRun.name`, `Message.name`, `Script.name`, `Symbol.name`, `Audit.name`, `Question.name`, `Batch.name`, `Issue.name`, `Session.name`). Relate's Markdown vault codec always selects `name` over `title` and body properties, guaranteeing short, collision-free `.md` filenames (never prose filenames like `Design/<architecture>.md`) and clean `relate push` identity.
+Markdown body properties keep long prose readable as Markdown body / `##` sections while every structured property remains queryable in Cypher. **Every node label in the ontology uses `name` as its unique primary key** (`Feature.name`, `Input.name`, `Design.name`, `FeatureSpec.name`, `Acceptance.name`, `Decision.name`, `Task.name`, `Field.name`, `TaskRun.name`, `Message.name`, `Script.name`, `Symbol.name`, `Audit.name`, `Question.name`, `Batch.name`, `Issue.name`, `Session.name`, `RunTelemetry.name`, `BoardMessage.name`). Relate's Markdown vault codec always selects `name` over `title` and body properties, guaranteeing short, collision-free `.md` filenames (never prose filenames like `Design/<architecture>.md`) and clean `relate push` identity.
 
 ## Nodes
 
@@ -201,8 +201,10 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 ### Fleet Vault Ontology (`<git-common-dir>/relate-code/_fleet/<batch>/vault`)
 - `Batch`: `name`, `source`, `max_parallel`, `limit`, `budget_tokens` (optional), `status` (`active | paused | done`), `created_at`, `completed_at`.
 - `Issue`: `name`, `external_id`, `tracker` (`linear | github | custom`), `title`, `url`, `priority`, `predicted_paths`, `feature_slug`, `branch`, `base_branch`, `stacked_on`, `status` (`queued | claimed | running | waiting_human | pr_open | done | failed | skipped`), `pr_url`, `pr_number`, `skip_reason`, `at`.
-- `Session`: `name`, `backend` (`openchamber | cli`), `status` (`running | parked | done | failed`), `started_at`, `completed_at`, `tokens_in`, `tokens_out`.
-- Edges: `(:Batch)-[:CONTAINS]->(:Issue)`, `(:Issue)-[:DEPENDS_ON]->(:Issue)`, `(:Issue)-[:CONFLICTS_WITH]->(:Issue)`, `(:Issue)-[:RAN_IN]->(:Session)`.
+- `Session`: `name`, `backend` (`openchamber | cli`), `status` (`running | parked | done | failed`), `started_at`, `completed_at`, `duration_ms`, `tokens_in`, `tokens_out`, `models_used`, `harnesses_used`, `track`, `task_runs_count`, `audits_count`.
+- `RunTelemetry`: `name` (`<issue>--<kind>-<subject>-<round>`), `issue_name`, `feature_slug`, `kind` (`task | audit`), `subject`, `type`, `round`, `verdict` (`pass | fail`), `review_tier_used`, `model_used`, `harness_used`, `duration_ms`, `tokens_in`, `tokens_out`. Persists every relate-code `TaskRun` and `Audit` in the fleet DB so timing, token spend, and model breakdown survive per-feature worktree deletion.
+- `BoardMessage`: `name` (`<issue>--<original_id>`), `issue_name`, `feature_slug`, `original_id`, `category` (`gotcha | workaround | conflict | cache | script`), `scope`, `author_task`, `durable`, `resolved`, `resolved_by`, `text` (body property), `at`. Archives every relate-code agent message board entry into the fleet DB.
+- Edges: `(:Batch)-[:CONTAINS]->(:Issue)`, `(:Issue)-[:DEPENDS_ON]->(:Issue)`, `(:Issue)-[:CONFLICTS_WITH]->(:Issue)`, `(:Issue)-[:RAN_IN]->(:Session)`, `(:Issue)-[:HAS_TELEMETRY]->(:RunTelemetry)`, `(:Issue)-[:HAS_MESSAGE]->(:BoardMessage)`.
 
 ## Relationships
 

@@ -14,6 +14,7 @@ Even on `fast`, **always work in an isolated git worktree** and persist vault ar
 ## 2. Engineering Bar (Binding on All Agents)
 
 - **Most fitting, direct, elegant solution**: Prefer **no abstraction** unless keeping code direct is genuinely awkward. Never add speculative interfaces, wrappers, flags, or layers that no acceptance criterion requires.
+- **Explicit state machines, never implicit**: Never encode lifecycle/protocol/mode phases via combinations of booleans, nullable/optional fields, or scattered conditionals. Model stateful flows as an explicit state machine (typed state enum/tagged union + explicit transitions) and test valid & invalid transitions.
 - **Avoid code comments**: Write clear, self-explanatory code. Do not add inline or explanatory comments. Only keep comments when a repo convention explicitly demands them (e.g. linter/compiler directives or required public API docstrings).
 - **Honest scope**: Only touch code required by the task's acceptance criteria and natural codebase fit.
 

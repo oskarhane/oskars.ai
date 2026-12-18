@@ -24,6 +24,7 @@ One job: classify `track` (`fast | standard`). For cohesive `fast` tasks, execut
    - Read the relevant code and callers in `<ft>` directly (no builds/tests yet).
    - Design using the codebase's existing types, ownership boundaries, and conventions:
      - Single owner for each invariant, predicate, cache, and rollback/teardown path (no raw-pointer or Debug-string cache keys, no mismatched predicates, no duplicated teardown).
+     - **Forbid implicit state machines**: never encode lifecycle/mode phases via tangled booleans, nullable/optional field combinations, or scattered flags — model stateful flows as an **explicit state machine** (typed state enum/tagged union + explicit transitions) and **test its valid & invalid transitions**.
      - Clean data/type shapes (prefer extending an existing struct/plan/enum over threading bare booleans through many signatures, adding `foo`/`foo_with` wrapper families, or scattering out-parameters across unrelated arms).
    - **Opt-in Pre-Edit Design Critic (ONLY if `$RELATE_CODE_CRITIC_MODEL` is set in the environment — skip by default)**:
      - When pairing a fast coder with a stronger critic model (`[ -n "${RELATE_CODE_CRITIC_MODEL:-}" ]`), write concise task requirements to `<wt>/spec.txt` (≤2.5 KB) and a 10–15 line design sketch to `<wt>/design.txt`, then run:

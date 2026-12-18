@@ -1,1 +1,1 @@
-Issue=skip_reason
+Issue=skip_reason;BoardMessage=text

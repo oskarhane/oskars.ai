@@ -13,6 +13,7 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
+TEMPLATE_DIR = PLUGIN_ROOT / "templates"
 TOOLING_RE = re.compile(
     r"\b(relate\s*1\.\d|markdown\s+vault|codec|opencode|claude\s+code|gh\s+pr\s+checks)\b", re.I
 )
@@ -380,6 +381,12 @@ def cmd_update_issue(args):
       FOREACH (_ IN CASE WHEN s.completed_at IS :: STRING NOT NULL THEN [1] ELSE [] END | SET ses.completed_at = s.completed_at)
       FOREACH (_ IN CASE WHEN s.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET ses.tokens_in = s.tokens_in)
       FOREACH (_ IN CASE WHEN s.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET ses.tokens_out = s.tokens_out)
+      FOREACH (_ IN CASE WHEN s.duration_ms IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET ses.duration_ms = s.duration_ms)
+      FOREACH (_ IN CASE WHEN s.models_used IS :: LIST<STRING NOT NULL> THEN [1] ELSE [] END | SET ses.models_used = s.models_used)
+      FOREACH (_ IN CASE WHEN s.harnesses_used IS :: LIST<STRING NOT NULL> THEN [1] ELSE [] END | SET ses.harnesses_used = s.harnesses_used)
+      FOREACH (_ IN CASE WHEN s.track IS :: STRING NOT NULL THEN [1] ELSE [] END | SET ses.track = s.track)
+      FOREACH (_ IN CASE WHEN s.task_runs_count IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET ses.task_runs_count = s.task_runs_count)
+      FOREACH (_ IN CASE WHEN s.audits_count IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET ses.audits_count = s.audits_count)
       MERGE (i)-[:RAN_IN]->(ses)
     )
     RETURN i.name AS name, i.status AS status, i.branch AS branch, i.pr_url AS pr_url, i.pr_number AS pr_number;
@@ -880,10 +887,600 @@ status_path.write_text(json.dumps({"status": "done" if rc == 0 else "failed", "e
     print(json.dumps({"pid": proc.pid, "backend": "cli", "cli": cli, "status_file": str(status_file), "log_file": str(log_file)}))
 
 
+def md_cell(val):
+    return str(val).replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+
+def format_duration(ms):
+    total_ms = max(0, int(ms or 0))
+    if total_ms == 0:
+        return "0s"
+    if total_ms < 1000:
+        return f"{total_ms}ms"
+    secs = round(total_ms / 1000)
+    hours, rem = divmod(secs, 3600)
+    mins, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}h {mins}m {secs}s"
+    if mins:
+        return f"{mins}m {secs}s"
+    return f"{secs}s"
+
+
+def format_int(n):
+    return f"{int(n or 0):,}"
+
+
+def cmd_record_report(args):
+    positional = []
+    opts = {}
+    i = 0
+    flag_keys = {
+        "--report-json",
+        "--session-id",
+        "--backend",
+        "--status",
+        "--pr-url",
+        "--pr-number",
+        "--branch",
+        "--base-branch",
+        "--tokens-in",
+        "--tokens-out",
+        "--duration-ms",
+        "--models",
+        "--harnesses",
+    }
+    while i < len(args):
+        if args[i] in flag_keys and i + 1 < len(args):
+            opts[args[i]] = args[i + 1]
+            i += 2
+        else:
+            positional.append(args[i])
+            i += 1
+    if len(positional) < 3:
+        raise RuntimeError(
+            "usage: fleet.py record-report <FLEET_VAULT> <ISSUE_NAME> <FEATURE_VAULT|-> [--report-json <file>] [--session-id <id>] [--status <pr_open|done|failed>] ..."
+        )
+
+    fleet_vault = Path(positional[0])
+    issue_name = positional[1]
+    feature_vault_arg = positional[2]
+    fvault = None if feature_vault_arg == "-" else Path(feature_vault_arg)
+
+    report = json.loads(Path(opts["--report-json"]).read_text(encoding="utf-8")) if "--report-json" in opts else {}
+
+    feat = {}
+    telemetry_rows = list(report.get("telemetry") or [])
+    message_rows = list(report.get("messages") or [])
+
+    if fvault and fvault.exists():
+        feature_sql = (CYPHER_DIR / "feature.cypher").read_text(encoding="utf-8")
+        telemetry_sql = (CYPHER_DIR / "telemetry.cypher").read_text(encoding="utf-8")
+        all_msgs_sql = """
+        MATCH (m:Message)
+        RETURN m.name AS id,
+               m.category AS category,
+               coalesce(m.scope, 'global') AS scope,
+               m.author_task AS author_task,
+               coalesce(m.durable, false) AS durable,
+               coalesce(m.resolved, false) AS resolved,
+               m.resolved_by AS resolved_by,
+               m.text AS text,
+               m.at AS at
+        ORDER BY m.at, m.name;
+        """
+        frc, _, ferr, frows = run_relate(fvault, feature_sql, read_only=True)
+        if frc != 0 or not frows:
+            raise RuntimeError(f"feature.cypher failed on {fvault}: {ferr or 'no Feature node'}")
+        feat = frows[0]
+
+        trc, _, terr, trows = run_relate(fvault, telemetry_sql, read_only=True)
+        if trc != 0:
+            raise RuntimeError(f"telemetry.cypher failed on {fvault}: {terr}")
+        telemetry_rows = trows
+
+        mrc, _, merr, mrows = run_relate(fvault, all_msgs_sql, read_only=True)
+        if mrc != 0:
+            raise RuntimeError(f"message read failed on {fvault}: {merr}")
+        message_rows = mrows
+
+    feature_slug = feat.get("slug") or report.get("slug") or (fvault.parent.name if fvault else issue_name)
+    branch = opts.get("--branch") or feat.get("branch") or report.get("branch")
+    base_branch = opts.get("--base-branch") or feat.get("base_branch") or report.get("base_branch")
+    pr_url = opts.get("--pr-url") or feat.get("pr_url") or report.get("pr_url")
+    pr_number_raw = opts.get("--pr-number") if "--pr-number" in opts else (feat.get("pr_number") if feat.get("pr_number") is not None else report.get("pr_number"))
+    pr_number = int(pr_number_raw) if pr_number_raw is not None and str(pr_number_raw).isdigit() else None
+    track = feat.get("track") or report.get("track")
+
+    status = opts.get("--status") or report.get("status")
+    if not status:
+        fstatus = feat.get("status")
+        if fstatus == "done":
+            status = "done" if not pr_url else "pr_open"
+        elif fstatus in ("escalated", "abandoned"):
+            status = "failed"
+        else:
+            status = "pr_open" if pr_url else "done"
+
+    norm_telemetry = []
+    models = set()
+    harnesses = set()
+    run_dur_sum = 0
+    run_tin_sum = 0
+    run_tout_sum = 0
+    task_runs_count = 0
+    audits_count = 0
+
+    for row in telemetry_rows:
+        kind = row.get("kind") or "task"
+        subject = row.get("subject") or "unknown"
+        rnd = int(row.get("round") or 1)
+        verdict = row.get("verdict") if row.get("verdict") in ("pass", "fail") else "pass"
+        model_used = (row.get("model_used") or "unknown").strip() or "unknown"
+        harness_used = (row.get("harness_used") or "unknown").strip() or "unknown"
+        dur = max(0, int(row.get("duration_ms") or 0))
+        tin = int(row["tokens_in"]) if row.get("tokens_in") is not None else None
+        tout = int(row["tokens_out"]) if row.get("tokens_out") is not None else None
+
+        models.add(model_used)
+        harnesses.add(harness_used)
+        run_dur_sum += dur
+        if tin is not None:
+            run_tin_sum += tin
+        if tout is not None:
+            run_tout_sum += tout
+        if kind == "audit":
+            audits_count += 1
+        else:
+            task_runs_count += 1
+
+        norm_telemetry.append(
+            {
+                "name": f"{issue_name}--{kind}-{subject}-{rnd}",
+                "issue_name": issue_name,
+                "feature_slug": feature_slug,
+                "kind": kind,
+                "subject": subject,
+                "type": row.get("type"),
+                "round": rnd,
+                "verdict": verdict,
+                "review_tier_used": row.get("review_tier_used"),
+                "model_used": model_used,
+                "harness_used": harness_used,
+                "duration_ms": dur,
+                "tokens_in": tin,
+                "tokens_out": tout,
+            }
+        )
+
+    for extra_m in (opts.get("--models", "").split(",") if "--models" in opts else []) + list(report.get("models_used") or []):
+        if extra_m and extra_m.strip():
+            models.add(extra_m.strip())
+    for extra_h in (opts.get("--harnesses", "").split(",") if "--harnesses" in opts else []) + list(report.get("harnesses_used") or []):
+        if extra_h and extra_h.strip():
+            harnesses.add(extra_h.strip())
+
+    norm_messages = []
+    now = utc_now()
+    for m in message_rows:
+        orig_id = str(m.get("id") or m.get("name") or f"msg-{len(norm_messages) + 1}")
+        cat = m.get("category") if m.get("category") in ("gotcha", "workaround", "conflict", "cache", "script") else "gotcha"
+        text = str(m.get("text") or "").strip()
+        if not text:
+            continue
+        norm_messages.append(
+            {
+                "name": f"{issue_name}--{orig_id}",
+                "issue_name": issue_name,
+                "feature_slug": feature_slug,
+                "original_id": orig_id,
+                "category": cat,
+                "scope": str(m.get("scope") or "global").strip() or "global",
+                "author_task": str(m.get("author_task") or "agent").strip() or "agent",
+                "durable": bool(m.get("durable")),
+                "resolved": bool(m.get("resolved")),
+                "resolved_by": m.get("resolved_by"),
+                "text": text,
+                "at": str(m.get("at") or now),
+            }
+        )
+
+    explicit_dur = int(opts["--duration-ms"]) if "--duration-ms" in opts else (int(report["duration_ms"]) if report.get("duration_ms") is not None else None)
+    explicit_tin = int(opts["--tokens-in"]) if "--tokens-in" in opts else (int(report["tokens_in"]) if report.get("tokens_in") is not None else None)
+    explicit_tout = int(opts["--tokens-out"]) if "--tokens-out" in opts else (int(report["tokens_out"]) if report.get("tokens_out") is not None else None)
+
+    total_duration_ms = explicit_dur if explicit_dur is not None else run_dur_sum
+    total_tokens_in = explicit_tin if explicit_tin is not None else run_tin_sum
+    total_tokens_out = explicit_tout if explicit_tout is not None else run_tout_sum
+    models_used = sorted(models)
+    harnesses_used = sorted(harnesses)
+
+    session_id = opts.get("--session-id") or report.get("session_id")
+    backend = opts.get("--backend") or report.get("backend") or "openchamber"
+    if not session_id:
+        _, _, _, srows = run_relate(
+            fleet_vault,
+            """
+            MATCH (i:Issue {name: $name})-[:RAN_IN]->(s:Session)
+            RETURN s.name AS id, s.backend AS backend
+            ORDER BY s.started_at DESC
+            LIMIT 1;
+            """,
+            read_only=True,
+            params={"name": issue_name},
+        )
+        if srows:
+            session_id = srows[0]["id"]
+            backend = srows[0].get("backend") or backend
+        else:
+            session_id = f"{issue_name}-session"
+
+    ses_status = "failed" if status == "failed" else "done"
+    payload = {
+        "issue_name": issue_name,
+        "status": status,
+        "feature_slug": feature_slug,
+        "branch": branch,
+        "base_branch": base_branch,
+        "pr_url": pr_url,
+        "pr_number": pr_number,
+        "session": {
+            "id": session_id,
+            "backend": backend,
+            "status": ses_status,
+            "started_at": now,
+            "completed_at": now,
+            "duration_ms": total_duration_ms,
+            "tokens_in": total_tokens_in,
+            "tokens_out": total_tokens_out,
+            "models_used": models_used,
+            "harnesses_used": harnesses_used,
+            "track": track,
+            "task_runs_count": task_runs_count,
+            "audits_count": audits_count,
+        },
+        "telemetry": norm_telemetry,
+        "messages": norm_messages,
+    }
+
+    write_sql = """
+    WITH $p AS p
+    MATCH (i:Issue {name: p.issue_name})
+    SET i.status = p.status, i.feature_slug = p.feature_slug
+    FOREACH (_ IN CASE WHEN p.branch IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.branch = p.branch)
+    FOREACH (_ IN CASE WHEN p.base_branch IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.base_branch = p.base_branch)
+    FOREACH (_ IN CASE WHEN p.pr_url IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.pr_url = p.pr_url)
+    FOREACH (_ IN CASE WHEN p.pr_number IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET i.pr_number = p.pr_number)
+    MERGE (ses:Session {name: p.session.id})
+    ON CREATE SET ses.backend = p.session.backend, ses.status = p.session.status, ses.started_at = p.session.started_at
+    ON MATCH SET ses.status = p.session.status
+    SET ses.completed_at = p.session.completed_at,
+        ses.duration_ms = p.session.duration_ms,
+        ses.tokens_in = p.session.tokens_in,
+        ses.tokens_out = p.session.tokens_out,
+        ses.models_used = p.session.models_used,
+        ses.harnesses_used = p.session.harnesses_used,
+        ses.task_runs_count = p.session.task_runs_count,
+        ses.audits_count = p.session.audits_count
+    FOREACH (_ IN CASE WHEN p.session.track IS :: STRING NOT NULL THEN [1] ELSE [] END | SET ses.track = p.session.track)
+    MERGE (i)-[:RAN_IN]->(ses)
+    FOREACH (rt IN p.telemetry |
+      MERGE (t:RunTelemetry {name: rt.name})
+      SET t.issue_name = rt.issue_name,
+          t.feature_slug = rt.feature_slug,
+          t.kind = rt.kind,
+          t.subject = rt.subject,
+          t.round = rt.round,
+          t.verdict = rt.verdict,
+          t.model_used = rt.model_used,
+          t.harness_used = rt.harness_used,
+          t.duration_ms = rt.duration_ms
+      FOREACH (_ IN CASE WHEN rt.type IS :: STRING NOT NULL THEN [1] ELSE [] END | SET t.type = rt.type)
+      FOREACH (_ IN CASE WHEN rt.review_tier_used IS :: STRING NOT NULL THEN [1] ELSE [] END | SET t.review_tier_used = rt.review_tier_used)
+      FOREACH (_ IN CASE WHEN rt.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET t.tokens_in = rt.tokens_in)
+      FOREACH (_ IN CASE WHEN rt.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET t.tokens_out = rt.tokens_out)
+      MERGE (i)-[:HAS_TELEMETRY]->(t)
+    )
+    FOREACH (m IN p.messages |
+      MERGE (bm:BoardMessage {name: m.name})
+      SET bm.issue_name = m.issue_name,
+          bm.feature_slug = m.feature_slug,
+          bm.original_id = m.original_id,
+          bm.category = m.category,
+          bm.scope = m.scope,
+          bm.author_task = m.author_task,
+          bm.durable = m.durable,
+          bm.resolved = m.resolved,
+          bm.text = m.text,
+          bm.at = m.at
+      FOREACH (_ IN CASE WHEN m.resolved_by IS :: STRING NOT NULL THEN [1] ELSE [] END | SET bm.resolved_by = m.resolved_by)
+      MERGE (i)-[:HAS_MESSAGE]->(bm)
+    )
+    RETURN i.name AS issue, i.status AS status, ses.name AS session_id;
+    """
+    rc, _, err, rows = run_relate(fleet_vault, write_sql, params={"p": payload})
+    if rc != 0 or not rows:
+        raise RuntimeError(f"record-report failed: {err or f'issue {issue_name} not found'}")
+
+    print(
+        json.dumps(
+            {
+                "issue": issue_name,
+                "feature_slug": feature_slug,
+                "status": status,
+                "session_id": session_id,
+                "telemetry_recorded": len(norm_telemetry),
+                "messages_recorded": len(norm_messages),
+                "duration_ms": total_duration_ms,
+                "tokens_in": total_tokens_in,
+                "tokens_out": total_tokens_out,
+                "models_used": models_used,
+                "harnesses_used": harnesses_used,
+            }
+        )
+    )
+
+
+def build_stacked_chains(issues):
+    by_name = {iss["name"]: iss for iss in issues}
+    stacked = [iss for iss in issues if iss.get("stacked_on")]
+    if not stacked:
+        return []
+    parents = {iss["stacked_on"] for iss in stacked}
+    tips = [iss for iss in stacked if iss["name"] not in parents]
+    if not tips:
+        tips = stacked
+    chains = []
+    for tip in tips:
+        parts = []
+        cur = tip
+        seen = set()
+        while cur and cur["name"] not in seen:
+            seen.add(cur["name"])
+            label = f"{cur['external_id']} (`{cur.get('branch') or cur['name']}`)"
+            parts.append(label)
+            parent_name = cur.get("stacked_on")
+            if parent_name and parent_name in by_name:
+                cur = by_name[parent_name]
+            else:
+                if cur.get("base_branch"):
+                    parts.append(f"`{cur['base_branch']}`")
+                break
+        chains.append(" → ".join(parts))
+    return chains
+
+
+def cmd_summary(args):
+    positional = []
+    gc = None
+    complete = False
+    as_json = False
+    i = 0
+    while i < len(args):
+        if args[i] == "--gc" and i + 1 < len(args):
+            gc = Path(args[i + 1])
+            i += 2
+        elif args[i] == "--complete":
+            complete = True
+            i += 1
+        elif args[i] == "--json":
+            as_json = True
+            i += 1
+        else:
+            positional.append(args[i])
+            i += 1
+    if not positional:
+        raise RuntimeError("usage: fleet.py summary <FLEET_VAULT> [--gc <GC>] [--complete] [--json]")
+    vault = Path(positional[0])
+
+    if complete:
+        now = utc_now()
+        crc, _, cerr, _ = run_relate(
+            vault,
+            "MATCH (b:Batch) SET b.status = 'done', b.completed_at = $at RETURN b.name AS batch;",
+            params={"at": now},
+        )
+        if crc != 0:
+            raise RuntimeError(f"failed to mark batch complete: {cerr}")
+
+    status_sql = (CYPHER_DIR / "fleet-status.cypher").read_text(encoding="utf-8")
+    rc, _, err, rows = run_relate(vault, status_sql, read_only=True)
+    if rc != 0 or not rows:
+        raise RuntimeError(f"fleet-status failed: {err or 'no Batch node found'}")
+    data = rows[0]
+    issues = data.get("issues") or []
+
+    status_counts = {}
+    all_sessions = []
+    all_telemetry = []
+    all_messages = []
+    models_all = set()
+    harnesses_all = set()
+    model_stats = {}
+
+    for iss in issues:
+        st = iss.get("status") or "unknown"
+        status_counts[st] = status_counts.get(st, 0) + 1
+        for s in iss.get("sessions") or []:
+            all_sessions.append(s)
+            for m in s.get("models_used") or []:
+                models_all.add(m)
+            for h in s.get("harnesses_used") or []:
+                harnesses_all.add(h)
+        for rt in iss.get("telemetry") or []:
+            all_telemetry.append((iss, rt))
+            m = rt.get("model_used") or "unknown"
+            h = rt.get("harness_used") or "unknown"
+            models_all.add(m)
+            harnesses_all.add(h)
+            entry = model_stats.setdefault(m, {"runs": 0, "passes": 0, "duration_ms": 0, "tokens_in": 0, "tokens_out": 0})
+            entry["runs"] += 1
+            if rt.get("verdict") == "pass":
+                entry["passes"] += 1
+            entry["duration_ms"] += int(rt.get("duration_ms") or 0)
+            entry["tokens_in"] += int(rt.get("tokens_in") or 0)
+            entry["tokens_out"] += int(rt.get("tokens_out") or 0)
+        for bm in iss.get("messages") or []:
+            all_messages.append((iss, bm))
+
+    task_runs_count = sum(1 for _, rt in all_telemetry if rt.get("kind") == "task")
+    audits_count = sum(1 for _, rt in all_telemetry if rt.get("kind") == "audit")
+    total_dur = int(data.get("total_duration_ms") or 0) or sum(int(rt.get("duration_ms") or 0) for _, rt in all_telemetry)
+    total_tin = int(data.get("total_tokens_in") or 0) or sum(int(rt.get("tokens_in") or 0) for _, rt in all_telemetry)
+    total_tout = int(data.get("total_tokens_out") or 0) or sum(int(rt.get("tokens_out") or 0) for _, rt in all_telemetry)
+    total_toks = total_tin + total_tout
+
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "batch": data.get("batch"),
+                    "status": data.get("status"),
+                    "issues_total": len(issues),
+                    "status_counts": status_counts,
+                    "sessions_count": len(all_sessions),
+                    "task_runs_count": task_runs_count,
+                    "audits_count": audits_count,
+                    "total_duration_ms": total_dur,
+                    "total_tokens_in": total_tin,
+                    "total_tokens_out": total_tout,
+                    "total_tokens": total_toks,
+                    "models_used": sorted(models_all),
+                    "harnesses_used": sorted(harnesses_all),
+                    "model_breakdown": model_stats,
+                    "messages_count": len(all_messages),
+                    "stacked_chains": build_stacked_chains(issues),
+                },
+                indent=2,
+            )
+        )
+        return
+
+    ordered_statuses = ["done", "pr_open", "running", "waiting_human", "queued", "failed", "skipped"]
+    parts = [f"{status_counts[s]} {s}" for s in ordered_statuses if status_counts.get(s)]
+    for s, c in sorted(status_counts.items()):
+        if s not in ordered_statuses and c:
+            parts.append(f"{c} {s}")
+    issues_summary = f"{len(issues)} total ({', '.join(parts)})" if parts else "0 total"
+
+    if model_stats:
+        mb_lines = ["| Model | Runs | Pass Rate | Duration | Tokens In | Tokens Out |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+        for m in sorted(model_stats):
+            st = model_stats[m]
+            rate = f"{round((st['passes'] / st['runs']) * 100)}%" if st["runs"] else "—"
+            mb_lines.append(
+                f"| `{md_cell(m)}` | {st['runs']} | {rate} | {format_duration(st['duration_ms'])} | {format_int(st['tokens_in'])} | {format_int(st['tokens_out'])} |"
+            )
+        model_breakdown_section = "\n".join(mb_lines)
+    else:
+        model_breakdown_section = "_No per-run telemetry recorded._"
+
+    if issues:
+        iss_lines = [
+            "| Issue | Status | Track | PR / Branch | Stacked On | Duration | Tokens (in / out) | Models |",
+            "| --- | --- | --- | --- | --- | ---: | ---: | --- |",
+        ]
+        for iss in issues:
+            sessions = iss.get("sessions") or []
+            latest_ses = sessions[-1] if sessions else {}
+            track = latest_ses.get("track") or "—"
+            pr_or_branch = f"[#{iss['pr_number']}]({iss['pr_url']})" if iss.get("pr_url") and iss.get("pr_number") else (iss.get("pr_url") or (f"`{iss['branch']}`" if iss.get("branch") else "—"))
+            stacked_on = f"`{iss['stacked_on']}`" if iss.get("stacked_on") else "—"
+            iss_dur = sum(int(s.get("duration_ms") or 0) for s in sessions) or sum(int(rt.get("duration_ms") or 0) for rt in (iss.get("telemetry") or []))
+            iss_tin = sum(int(s.get("tokens_in") or 0) for s in sessions) or sum(int(rt.get("tokens_in") or 0) for rt in (iss.get("telemetry") or []))
+            iss_tout = sum(int(s.get("tokens_out") or 0) for s in sessions) or sum(int(rt.get("tokens_out") or 0) for rt in (iss.get("telemetry") or []))
+            iss_models = sorted(
+                {m for s in sessions for m in (s.get("models_used") or [])}
+                | {rt.get("model_used") for rt in (iss.get("telemetry") or []) if rt.get("model_used")}
+            )
+            models_col = ", ".join(f"`{md_cell(m)}`" for m in iss_models) if iss_models else "—"
+            title_cell = f"{md_cell(iss['external_id'])}: {md_cell(iss['title'])}"
+            iss_lines.append(
+                f"| {title_cell} | `{md_cell(iss['status'])}` | {md_cell(track)} | {pr_or_branch} | {stacked_on} | {format_duration(iss_dur)} | {format_int(iss_tin)} / {format_int(iss_tout)} | {models_col} |"
+            )
+        issues_table = "\n".join(iss_lines)
+    else:
+        issues_table = "_No issues in batch._"
+
+    chains = build_stacked_chains(issues)
+    stacked_chains_section = "\n".join(f"- {c}" for c in chains) if chains else "_None._"
+
+    if all_messages:
+        msg_lines = [
+            "| Issue | Category | Scope | Durable | Resolved | Author | Message |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for iss, bm in all_messages:
+            msg_lines.append(
+                f"| {md_cell(iss['external_id'])} | `{md_cell(bm['category'])}` | `{md_cell(bm['scope'])}` | {'yes' if bm.get('durable') else 'no'} | {'yes' if bm.get('resolved') else 'no'} | `{md_cell(bm['author_task'])}` | {md_cell(bm['text'])} |"
+            )
+        messages_section = "\n".join(msg_lines)
+    else:
+        messages_section = "_No message board entries recorded._"
+
+    sf_lines = []
+    for iss in issues:
+        if iss.get("status") in ("skipped", "failed"):
+            reason = iss.get("skip_reason") or "failed during execution"
+            sf_lines.append(f"- **{iss['external_id']}** (`{iss['status']}`): {reason}")
+    skipped_failed_section = "\n".join(sf_lines) if sf_lines else "_None._"
+
+    next_steps = []
+    pr_issues = [iss for iss in issues if iss.get("pr_url")]
+    if pr_issues:
+        next_steps.append(f"- Review and merge {len(pr_issues)} draft PR(s) listed above.")
+    has_shared = False
+    if gc:
+        shared_root = gc / "relate-code" / "_shared"
+        has_shared = (shared_root / "notes.jsonl").exists() or (shared_root / "scripts.json").exists()
+    elif any(bm.get("durable") for _, bm in all_messages):
+        has_shared = True
+    if has_shared:
+        next_steps.append("- Run `/relate-code:distill` to curate durable scripts and repo gotchas into a maintenance draft PR.")
+    cleanup_slugs = [iss["feature_slug"] for iss in issues if iss.get("feature_slug") and iss.get("status") in ("pr_open", "done")]
+    if cleanup_slugs:
+        next_steps.append(f"- Clean up merged worktrees later via `/relate-code:cleanup <slug>` ({', '.join(f'`{s}`' for s in cleanup_slugs)}).")
+    if not next_steps:
+        next_steps.append("- No follow-up actions required.")
+    next_steps_section = "\n".join(next_steps)
+
+    template = (TEMPLATE_DIR / "fleet-summary.md").read_text(encoding="utf-8")
+    replacements = {
+        "batch": str(data.get("batch") or "unknown"),
+        "source": str(data.get("source") or "unknown"),
+        "status": str(data.get("status") or "active"),
+        "started_at": str(data.get("created_at") or "—"),
+        "completed_at": str(data.get("completed_at") or "in progress"),
+        "max_parallel": str(data.get("max_parallel") or 10),
+        "budget": f"{format_int(data['budget_tokens'])} tokens" if data.get("budget_tokens") else "unbounded",
+        "issues_summary": issues_summary,
+        "sessions_count": str(len(all_sessions)),
+        "task_runs_count": str(task_runs_count),
+        "audits_count": str(audits_count),
+        "total_duration": format_duration(total_dur),
+        "total_tokens": format_int(total_toks),
+        "total_tokens_in": format_int(total_tin),
+        "total_tokens_out": format_int(total_tout),
+        "models_used": ", ".join(f"`{m}`" for m in sorted(models_all)) if models_all else "—",
+        "harnesses_used": ", ".join(f"`{h}`" for h in sorted(harnesses_all)) if harnesses_all else "—",
+        "messages_count": str(len(all_messages)),
+        "model_breakdown_section": model_breakdown_section,
+        "issues_table": issues_table,
+        "stacked_chains_section": stacked_chains_section,
+        "messages_section": messages_section,
+        "skipped_failed_section": skipped_failed_section,
+        "next_steps_section": next_steps_section,
+    }
+    rendered = template
+    for key, val in replacements.items():
+        rendered = rendered.replace("{{" + key + "}}", val)
+    print(rendered.rstrip())
+
+
 def main():
     if len(sys.argv) < 2:
         raise RuntimeError(
-            "usage: fleet.py <init|ingest|claim-slots|update-issue|collect-questions|apply-answers|promote-shared|bootstrap-shared|distill-candidates|archive-feature|spawn-cli> ..."
+            "usage: fleet.py <init|ingest|claim-slots|update-issue|record-report|summary|collect-questions|apply-answers|promote-shared|bootstrap-shared|distill-candidates|archive-feature|spawn-cli> ..."
         )
     cmd, rest = sys.argv[1], sys.argv[2:]
     dispatch = {
@@ -891,6 +1488,8 @@ def main():
         "ingest": cmd_ingest,
         "claim-slots": cmd_claim_slots,
         "update-issue": cmd_update_issue,
+        "record-report": cmd_record_report,
+        "summary": cmd_summary,
         "collect-questions": cmd_collect_questions,
         "apply-answers": cmd_apply_answers,
         "promote-shared": cmd_promote_shared,

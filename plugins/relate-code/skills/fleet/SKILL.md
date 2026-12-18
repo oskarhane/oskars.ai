@@ -72,15 +72,19 @@ Repeat until no `queued`, `claimed`, `running`, or `waiting_human` issues remain
    - **Parked on questions** (`PARKED_QUESTIONS <slug> <count>`):
      - Update fleet issue to `status: 'waiting_human'`, `session.status: 'parked'`.
      - Immediately loop back to step 1 to backfill the freed slot with the next non-conflicting issue.
-   - **Green Draft PR opened**:
-     - Update fleet issue to `status: 'pr_open'` (or `'done'`), recording `pr_url`, `pr_number`, `branch`, and session token totals.
-     - **Tracker writeback (In Review)**: comment on the Linear/GitHub issue with the draft PR URL + concise summary (noting if stacked on `<stacked_on>`) and move Linear state to *In Review*.
+   - **Green Draft PR opened / Merged (`pr_open` or `done`)**:
+     - **Record holistic telemetry & message board into the Fleet Relate DB** (ALWAYS run before any worktree/vault cleanup — captures per-run timing, tokens, models, harnesses as `RunTelemetry` and every agent message board entry as `BoardMessage`, so all stats and board history survive worktree deletion):
+       ```bash
+       python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" record-report "$FLEET_VAULT" "$ISSUE_NAME" "$GC/relate-code/$FEATURE_SLUG/vault" --session-id "$SESSION_ID" --status <pr_open|done> [--tokens-in <N>] [--tokens-out <N>] [--duration-ms <N>]
+       ```
+       (If the child emitted a `FLEET_REPORT:` JSON payload or session token totals, pass them via `--tokens-in` / `--tokens-out` / `--duration-ms` or `--report-json`; when the PR is later merged, re-run `record-report` with `--status done` — it is idempotent.)
+     - **Tracker writeback (In Review / Done)**: comment on the Linear/GitHub issue with the draft PR URL + concise summary (noting if stacked on `<stacked_on>`) and move Linear state to *In Review* (or *Done* when merged).
      - Promote reusable scripts & global gotchas to `_shared/` (if not already promoted by Stage 6).
      - Immediately loop back to step 1 — any issue waiting on or stacking onto this branch is now unblocked!
    - **Failed / escalated**:
-     - Update fleet issue to `status: 'failed'`, `session.status: 'failed'`, leave a concise failure note on the tracker (if appropriate), and backfill the freed slot.
+     - Record partial telemetry & message board via `fleet.py record-report "$FLEET_VAULT" "$ISSUE_NAME" "$GC/relate-code/$FEATURE_SLUG/vault" --session-id "$SESSION_ID" --status failed` (so failure timing, tokens, models, and board gotchas are preserved), leave a concise failure note on the tracker (if appropriate), and backfill the freed slot.
 4. **Stall Recovery (Nudge Rule)**:
-   - Whenever checking progress (e.g. on a wake or timer), check `session.status` for every `running` issue and list active child subagents (`session.list(busy: true, children: true)`).
+   - Whenever checking progress (e.g. on a wake or timer, or reading `${CLAUDE_PLUGIN_ROOT}/cypher/fleet-status.cypher` with `--read-only=live`), check `session.status` for every `running` issue and list active child subagents (`session.list(busy: true, children: true)`).
    - If a `running` child session is `idle` AND has **zero** busy child subagents AND has not reported `pr_open`, `PARKED_QUESTIONS`, or `failed`: read its last assistant message (`session.messages(lastAssistant: true)`) and nudge it via `session.send(sessionId, "Your background work appears idle/complete — pick up its result and continue through draft PR.")` (cap at 2 nudges per session before escalating).
 5. **Batched Human Q&A Digest**:
    - Whenever `waiting_human` issues exist AND either (a) no more runnable `queued` issues can fill slots or (b) the initial wave has settled:
@@ -94,11 +98,12 @@ Repeat until no `queued`, `claimed`, `running`, or `waiting_human` issues remain
      ```
    - **Warm-resume each answered session**: in OpenChamber call `session.send(sessionId, "Answers recorded in the vault. Resume with /relate-code-resume <feature_slug> --headless.")`; on CLI fallback launch `spawn-cli` with `/relate-code-resume <feature_slug> --headless`.
 
-## Step 3: Final Fleet Report
+## Step 3: Final Fleet Report (Fixed Template)
 
-Read `${CLAUDE_PLUGIN_ROOT}/cypher/fleet-status.cypher` (`--read-only=live`) and report:
-- Issues completed with green draft PR URLs (explicitly listing any stacked PR chains `B -> A -> main`)
-- Skipped issues (deduped) and failed/escalated issues with reasons
-- Total fleet token spend & session count
-- If `_shared/` collected durable scripts or repo gotchas across the batch, suggest `/relate-code:distill` to propose a curated maintenance draft PR.
-- Notify the user (`openchamber_notify`) when the batch finishes.
+Always generate the final summary from the Fleet Relate DB using the standardized template (`${CLAUDE_PLUGIN_ROOT}/templates/fleet-summary.md`) so every fleet run produces the exact same format:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" summary "$FLEET_VAULT" --gc "$GC" --complete
+```
+
+Present the rendered Markdown summary verbatim to the user (covering Overview, Model Breakdown, Issues, Stacked PR Chains, Message Board Archive, Skipped & Failed Issues, and Next Steps — including `/relate-code:distill` when `_shared/` collected durable learnings) and notify the user (`openchamber_notify`) when the batch finishes.

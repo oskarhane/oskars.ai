@@ -150,27 +150,32 @@ test("main skill is a thin ICM L1 router pointing to all 7 L2 stage contracts", 
   assert.ok(stage0Body.includes("critic.py"), "Stage 0 wires opt-in pre-edit design critic.py")
   assert.ok(stage0Body.includes("RELATE_CODE_CRITIC_MODEL"), "Stage 0 gates critic.py on RELATE_CODE_CRITIC_MODEL")
   assert.ok(stage0Body.includes("never copy critic rationale"), "Stage 0 forbids copying critic rationale into comments")
+  assert.ok(stage0Body.includes("Forbid implicit state machines"), "Stage 0 forbids implicit state machines")
   assert.ok(!stage0Body.includes("fireworks-ai/"), "Stage 0 has no hardcoded Fireworks model")
   const criticBody = readFileSync(join(root, "scripts", "critic.py"), "utf8")
   assert.ok(!criticBody.includes("fireworks-ai/"), "critic.py has no hardcoded Fireworks model")
+  assert.ok(criticBody.includes("implicit state machines"), "critic.py checks for implicit state machines")
   const orchBody = readFileSync(join(root, "scripts", "orch.py"), "utf8")
   assert.ok(!orchBody.includes('prefix = "oskar"'), "orch.py has no hardcoded personal branch prefix")
 
   const stage4Body = readFileSync(join(root, "stages", "04_execute.md"), "utf8")
   assert.ok(stage4Body.includes("mode:single-task"), "Stage 4 collapses 1-task review+audit into a single combined pass")
   assert.ok(stage4Body.includes("still dispatch `relate-code-implementer`"), "Stage 4 delegates 1-task work instead of root self-implementing")
+  const stage6Body = readFileSync(join(root, "stages", "06_pr.md"), "utf8")
+  assert.ok(stage6Body.includes("FLEET_REPORT:"), "Stage 6 emits structured FLEET_REPORT for fleet ingestion")
   const auditorBody = readFileSync(join(root, "agents", "relate-code-auditor.md"), "utf8")
   assert.ok(auditorBody.includes("mode:single-task"), "auditor supports mode:single-task combined pass")
   assert.ok(auditorBody.includes("Pre-existing unrelated flakes"), "auditor caps unrelated flake chasing")
   assert.ok(auditorBody.includes("poll it with `sleep`"), "auditor forbids sleep-polling builds/tests")
   assert.ok(auditorBody.includes("unoptimized base binary"), "auditor caps ad-hoc CLI/baseline perf runs")
-  assert.ok(
-    readFileSync(join(root, "agents", "relate-code-reviewer.md"), "utf8").includes("NEVER fail"),
-    "reviewer enforces strict fail bar against unrequested scope/ceremony",
-  )
+  assert.ok(auditorBody.includes("Explicit state machines, never implicit"), "auditor enforces explicit tested state machines")
+  const reviewerBody = readFileSync(join(root, "agents", "relate-code-reviewer.md"), "utf8")
+  assert.ok(reviewerBody.includes("NEVER fail"), "reviewer enforces strict fail bar against unrequested scope/ceremony")
+  assert.ok(reviewerBody.includes("Forbid implicit state machines"), "reviewer enforces explicit tested state machines")
   const implBody = readFileSync(join(root, "agents", "relate-code-implementer.md"), "utf8")
   assert.ok(implBody.includes("ZERO narrative code comments"), "implementer carries explicit zero-narrative-comment bar")
   assert.ok(implBody.includes("poll with `sleep`"), "implementer forbids sleep-polling builds/tests")
+  assert.ok(implBody.includes("Forbid implicit state machines"), "implementer enforces explicit tested state machines")
 })
 
 test("resume, fleet, and distill skills wire stage contracts and helpers cleanly", () => {
@@ -185,6 +190,10 @@ test("resume, fleet, and distill skills wire stage contracts and helpers cleanly
   assert.ok(fleet.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(fleet.content.includes(join(root, "cypher", "fleet-validate.cypher")))
   assert.ok(fleet.content.includes(join(root, "cypher", "fleet-status.cypher")))
+  assert.ok(fleet.content.includes(join(root, "templates", "fleet-summary.md")))
+  assert.ok(existsSync(join(root, "templates", "fleet-summary.md")), "fleet summary template file exists")
+  assert.ok(fleet.content.includes("record-report"))
+  assert.ok(fleet.content.includes("fleet.py\" summary"))
   assert.ok(fleet.content.includes("Stall Recovery"))
   assert.ok(fleet.content.includes("/relate-code-distill"))
 

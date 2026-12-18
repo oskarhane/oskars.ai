@@ -14,7 +14,7 @@ Do NOT call any tools. Evaluate ONLY the proposed design sketch below against th
 
 Check for architectural traps BEFORE any code is written:
 1. Ownership & lifetimes: Is every cache/state/invariant owned by ONE clear scope with safe eviction/teardown (no raw pointer keys, no global leaks, no two caches for the same thing)?
-2. Single-owner predicates & teardown: Does every defer/guard/rollback rule live in ONE place (reusing existing rollback/teardown paths instead of hand-rolling cleanup)?
+2. Single-owner predicates, explicit state machines & teardown: Does every defer/guard/rollback rule live in ONE place (reusing existing rollback/teardown paths instead of hand-rolling cleanup)? Are stateful lifecycles/modes modeled as an explicit state machine (never implicit via tangled booleans or optional-field combinations) with planned transition tests?
 3. Minimal seams & simplicity: Does it avoid widened hidden/internal-bypass public seams (e.g. `#[doc(hidden)] pub`), duplicated wrapper families (`foo`/`foo_with`), parallel index-aligned vectors, or test-only hooks in production hot paths (e.g. `#[cfg(test)]`)?
 4. Complexity & full-pipeline coverage: Does it handle all valid input shapes (not just one narrow syntax shape), avoid accidental O(N) full-graph/full-log rescans or double-charging, and test the real public-API pipeline?
 
@@ -37,6 +37,7 @@ Do NOT call any tools. Do NOT read files. Evaluate ONLY the git diff below again
 Review criteria (100% generic software engineering bar):
 1. Structural simplicity & ownership:
    - Single-owner invariants (no mismatched predicates across two call sites, no two caches for the same thing).
+   - No implicit state machines (never encode lifecycle/mode states via tangled booleans, nullable field combinations, or scattered flags — require an explicit state machine with tested valid & invalid transitions).
    - No fragile keys or lifetime bugs (e.g. raw pointer addresses outliving their owner, never-evicted global caches, silent-trust widened public/hidden APIs).
    - No wrapper function families (`foo` + `foo_with`) or parallel index-aligned vectors where one struct/path is cleaner.
    - No awkward construct-then-destructure, panic/assert invariant churn, or manual teardown duplicating existing rollback/drop paths.

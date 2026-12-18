@@ -252,3 +252,170 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test("fleet.py record-report stores holistic telemetry & message boards in fleet DB surviving feature deletion, and summary renders fixed template", { skip: !hasTools }, () => {
+  const base = mkdtempSync(join(tmpdir(), "relate-code-fleet-report-"))
+  const gc = join(base, "git-common")
+  const fleetVault = join(gc, "relate-code", "_fleet", "batch-3", "vault")
+  const featDir1 = join(gc, "relate-code", "auth-state-machine")
+  const fVault1 = join(featDir1, "vault")
+  const featDir2 = join(gc, "relate-code", "auth-refresh-stack")
+  const fVault2 = join(featDir2, "vault")
+  mkdirSync(fVault1, { recursive: true })
+  mkdirSync(fVault2, { recursive: true })
+
+  try {
+    const batchJson = join(base, "batch.json")
+    writeFileSync(batchJson, JSON.stringify({ name: "batch-3", source: "linear:CORE", max_parallel: 4 }))
+    runFleet(["init", fleetVault, batchJson])
+
+    const issuesJson = join(base, "issues.json")
+    writeFileSync(
+      issuesJson,
+      JSON.stringify([
+        {
+          external_id: "linear:CORE-10",
+          tracker: "linear",
+          title: "Explicit auth state machine",
+          priority: 1,
+          predicted_paths: ["src/auth"],
+          feature_slug: "auth-state-machine",
+        },
+        {
+          external_id: "linear:CORE-11",
+          tracker: "linear",
+          title: "Stacked refresh handler",
+          priority: 2,
+          predicted_paths: ["src/auth/refresh.ts"],
+          feature_slug: "auth-refresh-stack",
+        },
+      ]),
+    )
+    runFleet(["ingest", fleetVault, gc, issuesJson])
+    const w1 = runFleet(["claim-slots", fleetVault, "main"])
+    assert.equal(w1.claimed.length, 1)
+    const issue1Name = w1.claimed[0].name as string
+
+    const patch1 = join(base, "p1.json")
+    writeFileSync(
+      patch1,
+      JSON.stringify({
+        name: issue1Name,
+        status: "running",
+        branch: "feat/auth-state-machine",
+        session: { id: "ses_core10", backend: "openchamber", status: "running" },
+      }),
+    )
+    runFleet(["update-issue", fleetVault, patch1])
+
+    const featSchema = readFileSync(join(cypherDir, "schema.cypher"), "utf8")
+    runRelate(fVault1, featSchema, ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS])
+    runRelate(
+      fVault1,
+      `CREATE (f:Feature {name: 'auth-state-machine', branch: 'feat/auth-state-machine', base_branch: 'main', track: 'standard', stage: 'pr', status: 'done', pr_url: 'https://github.com/org/repo/pull/501', pr_number: 501, external_id: 'linear:CORE-10', created_at: '2026-12-18T10:00:00Z'})
+       CREATE (t:Task {name: 'impl-fsm', title: 'Implement explicit FSM', type: 'code', status: 'completed', acceptance: ['transitions tested'], test_plan: 'npm test', model_hint: 'medium', review_tier: 'targeted', failure_policy: 'retry', origin: 'planned'})
+       CREATE (r:TaskRun {name: 'impl-fsm.run-1', attempt: 1, verdict: 'pass', review_tier_used: 'targeted', failed_criteria: [], model_used: 'claude-sonnet-5-5', harness_used: 'opencode', started_at: '2026-12-18T10:01:00Z', completed_at: '2026-12-18T10:02:30Z', duration_ms: 90000, tokens_in: 42000, tokens_out: 6500, checks_run: ['npm test'], at: '2026-12-18T10:02:30Z'})
+       CREATE (t)-[:HAS_RUN]->(r)
+       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Clean FSM & tests', model_used: 'claude-opus-4-6', harness_used: 'opencode', duration_ms: 35000, tokens_in: 18000, tokens_out: 2200, at: '2026-12-18T10:03:05Z'})
+       CREATE (f)-[:HAS_AUDIT]->(au)
+       CREATE (m1:Message {name: 'm-impl-fsm-1', category: 'gotcha', scope: 'src/auth', author_task: 'impl-fsm', durable: true, resolved: false, text: 'Auth middleware requires explicit token state transitions', at: '2026-12-18T10:01:40Z'})
+       CREATE (m2:Message {name: 'm-impl-fsm-2', category: 'workaround', scope: 'global', author_task: 'impl-fsm', durable: false, resolved: true, resolved_by: 'impl-fsm', text: 'Cleared stale fixture cache before running auth suite', at: '2026-12-18T10:02:00Z'})
+       CREATE (t)-[:POSTED]->(m1)
+       CREATE (t)-[:POSTED]->(m2);`,
+    )
+
+    const rep1 = runFleet([
+      "record-report",
+      fleetVault,
+      issue1Name,
+      fVault1,
+      "--session-id",
+      "ses_core10",
+      "--status",
+      "pr_open",
+    ])
+    assert.equal(rep1.telemetry_recorded, 2)
+    assert.equal(rep1.messages_recorded, 2)
+    assert.equal(rep1.duration_ms, 125000)
+    assert.equal(rep1.tokens_in, 60000)
+    assert.equal(rep1.tokens_out, 8700)
+    assert.deepEqual(rep1.models_used, ["claude-opus-4-6", "claude-sonnet-5-5"])
+
+    const w2 = runFleet(["claim-slots", fleetVault, "main"])
+    assert.equal(w2.claimed.length, 1)
+    const issue2Name = w2.claimed[0].name as string
+    assert.equal(w2.claimed[0].stacked_on, issue1Name)
+    assert.equal(w2.claimed[0].base_branch, "feat/auth-state-machine")
+
+    const rep1Merged = runFleet([
+      "record-report",
+      fleetVault,
+      issue1Name,
+      fVault1,
+      "--session-id",
+      "ses_core10",
+      "--status",
+      "done",
+    ])
+    assert.equal(rep1Merged.status, "done", "idempotent re-report on merge updates status without duplicating nodes")
+
+    runRelate(fVault2, featSchema, ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS])
+    runRelate(
+      fVault2,
+      `CREATE (f:Feature {name: 'auth-refresh-stack', branch: 'feat/auth-refresh-stack', base_branch: 'feat/auth-state-machine', track: 'fast', stage: 'pr', status: 'done', pr_url: 'https://github.com/org/repo/pull/502', pr_number: 502, external_id: 'linear:CORE-11', created_at: '2026-12-18T10:05:00Z'})
+       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Fast track green', model_used: 'claude-sonnet-5-5', harness_used: 'opencode', duration_ms: 45000, tokens_in: 22000, tokens_out: 3100, at: '2026-12-18T10:06:00Z'})
+       CREATE (f)-[:HAS_AUDIT]->(au);`,
+    )
+    runFleet([
+      "record-report",
+      fleetVault,
+      issue2Name,
+      fVault2,
+      "--session-id",
+      "ses_core11",
+      "--status",
+      "pr_open",
+    ])
+
+    const val = runRelate(fleetVault, readFileSync(join(cypherDir, "fleet-validate.cypher"), "utf8"), ["--read-only=live"])
+    assert.deepEqual(val, [], `fleet vault with RunTelemetry & BoardMessage must validate clean: ${JSON.stringify(val)}`)
+
+    rmSync(featDir1, { recursive: true, force: true })
+    rmSync(featDir2, { recursive: true, force: true })
+    assert.ok(!existsSync(fVault1) && !existsSync(fVault2), "per-feature vaults deleted")
+
+    const summaryJson = runFleet(["summary", fleetVault, "--complete", "--json"])
+    assert.equal(summaryJson.status, "done")
+    assert.equal(summaryJson.task_runs_count, 1)
+    assert.equal(summaryJson.audits_count, 2)
+    assert.equal(summaryJson.total_duration_ms, 170000)
+    assert.equal(summaryJson.total_tokens_in, 82000)
+    assert.equal(summaryJson.total_tokens_out, 11800)
+    assert.equal(summaryJson.messages_count, 2)
+    assert.deepEqual(summaryJson.models_used, ["claude-opus-4-6", "claude-sonnet-5-5"])
+
+    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8" })
+    assert.equal(mdRes.status, 0, mdRes.stderr)
+    const md = mdRes.stdout
+    for (const section of [
+      "# Fleet Summary: batch-3",
+      "## Overview",
+      "## Model Breakdown",
+      "## Issues",
+      "## Stacked PR Chains",
+      "## Message Board Archive",
+      "## Skipped & Failed Issues",
+      "## Next Steps",
+    ]) {
+      assert.ok(md.includes(section), `rendered summary includes template section ${section}`)
+    }
+    assert.ok(md.includes("Auth middleware requires explicit token state transitions"), "archived message board text preserved after feature deletion")
+    assert.ok(md.includes("Cleared stale fixture cache before running auth suite"), "resolved message also archived in fleet DB")
+    assert.ok(md.includes("claude-sonnet-5-5") && md.includes("claude-opus-4-6"), "models appear in breakdown")
+    assert.ok(md.includes("linear:CORE-11") && md.includes("linear:CORE-10"), "stacked chain and issues rendered")
+    assert.ok(md.includes("2m 50s"), "formatted total duration rendered")
+    assert.ok(!md.includes("{{"), "no unresolved template placeholders left")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})

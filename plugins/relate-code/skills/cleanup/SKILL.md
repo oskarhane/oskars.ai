@@ -41,11 +41,12 @@ Ask once for confirmation. If declined, delete nothing and stop.
 
 ## Step 3: Archive, promote, and delete in safe order
 
-1. **Preserve durable knowledge & telemetry before deleting `WT`** (when `VAULT` exists):
+1. **Preserve durable knowledge, fleet records & telemetry before deleting `WT`** (when `VAULT` exists):
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$WT/scripts" "$GC" ${FT:+"$FT"}
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" archive-feature "$VAULT" "$GC"
    ```
+   If this feature belonged to an active fleet batch under `<GC>/relate-code/_fleet/<batch>/vault`, also ensure `fleet.py record-report "<FLEET_VAULT>" "<ISSUE_NAME>" "$VAULT"` has been run so its per-run telemetry and message board entries live permanently in the fleet vault before deleting `WT`.
    This captures any late CI-fix durable notes/scripts into `_shared/` and appends one compact decisions + audit + telemetry record into `<GC>/relate-code/_shared/history.jsonl`.
 2. Remove leftover task worktrees (`git worktree remove --force`) and delete `relate-code/<slug>/*` branches (`git branch -D`).
 3. Remove `FT` (only if opened by relate-code, never the user's main checkout): `git worktree remove --force FT`.
