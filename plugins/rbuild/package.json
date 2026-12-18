@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "opencode-rbuild",
+  "version": "0.1.0",
+  "description": "OpenCode plugin for rbuild & rfleet — autonomous graph-native coding workflow backed by a local Relate Markdown vault with parallel worktrees, adaptive review, live message board, Code Mode scripts, telemetry, audit, and green draft PR.",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "Oskar Hane",
+    "email": "oskar.hane@gmail.com",
+    "url": "https://github.com/oskarhane"
+  },
+  "homepage": "https://github.com/oskarhane/oskars.ai/tree/main/plugins/rbuild",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oskarhane/oskars.ai.git",
+    "directory": "plugins/rbuild"
+  },
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "index.ts",
+    "skills",
+    "stages",
+    "agents",
+    "reference",
+    "cypher",
+    "scripts",
+    "templates",
+    "SPEC.md"
+  ],
+  "devDependencies": {
+    "@opencode/plugin": "2.0.4"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "rbuild",
+    "rfleet",
+    "relate",
+    "graph",
+    "orchestrator",
+    "autonomous",
+    "parallel",
+    "ai",
+    "agent"
+  ]
+}
