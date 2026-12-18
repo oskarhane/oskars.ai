@@ -54,7 +54,7 @@ jobs:
         run: |
           version="$(node scripts/bump-versions.mjs "$LEVEL")"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "Released @oskars.ai/rbuild ${version} (${LEVEL})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Released @oskars.ai/rbuild-opencode ${version} (${LEVEL})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run the rbuild test suite
         working-directory: plugins/rbuild
