@@ -19,6 +19,9 @@
   "exports": {
     ".": "./index.ts"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "index.ts",
     "skills",
