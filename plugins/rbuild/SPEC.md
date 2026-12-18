@@ -21,7 +21,7 @@
 13. **Fleet Layer (`/rfleet`)**: Coordinates up to N issues (default `max_parallel = 10`, unbounded token budget unless `--budget-tokens` set) via a Fleet Relate Markdown vault (`_fleet/<batch>/vault`) and `scripts/fleet.py` — tracker-tool-agnostic intake & full writeback, cross-issue conflict detection & **stacked branches/PRs** for overlapping work, headless `--headless` park-on-question (`waiting_human` + `Question` nodes) batched into one human digest with warm resume, OpenChamber `session.create` + stall recovery nudge + CLI fallback.
 14. **Self-Improving Per-Repo Layer (Tier 2 `_shared/` + Tier 3 `/rbuild-distill`)**: Only explicitly `durable: true` messages and scripts promote to local `_shared/` (preventing ticket-specific notes/repros from polluting future runs); `bootstrap-shared` seeds ≤5 matching repo notes while filtering out external tooling quirks (kept only for `/rbuild-distill`); `cleanup` runs `promote-shared` + `archive-feature` (appending compact decisions + audit + telemetry history to `_shared/history.jsonl`) right before deleting `WT`; `/rbuild-distill` curates durable scripts and verified repo invariants into a separate maintenance draft PR.
 12. **Code Mode shared scripts**: When a workflow takes **3+ steps** or produces **token-heavy** output, agents atomically write an executable script beside the vault (`scripts/`), register a `Script` node, and announce it on the message board.
-13. **Full per-task & audit telemetry**: Every `TaskRun` and `Audit` records `model_used`, `harness_used`, `duration_ms`, `tokens_in`, and `tokens_out`, alongside advisory `model_hint` on `Task` (no plugin-maintained model mapping).
+13. **Full per-task & audit telemetry**: Every `TaskRun` and `Audit` records `model_used`, `harness_used`, `duration_ms`, `tokens_in`, and `tokens_out` (measured per harness — OpenCode via the plugin's `rbuild_usage` tool per `sessionID`, Claude Code via the Task-result usage hook; unmeasured renders `n/a`, never `0`), alongside advisory `model_hint` on `Task` (no plugin-maintained model mapping).
 
 ---
 
@@ -67,7 +67,7 @@ Entry command: `/rbuild <prompt | Linear URL/ID | issue URL | file path>`. Auxil
   - `deep`: dedicated background reviewer + expanded checks on retries, merge conflicts, or `[uncertain]` reply.
 - **Live Agent Message Board**: Agents read live via `--read-only=live` and post terse (`≤400` chars) `gotcha | workaround | conflict | cache | script` messages via fast direct writes with bounded retry on exit `5` (`storage locked`).
 - **Code Mode**: Triggered at **3+ steps** or **token-heavy** operations. Agents write atomic executable scripts into `<feature-dir>/scripts/`, register a `Script` node, and post a `script` message on the board.
-- **Telemetry**: Orchestrator records canonical `TaskRun` telemetry (`model_used`, `harness_used`, `started_at`, `completed_at`, `duration_ms`, `tokens_in`, `tokens_out`) in `record.cypher`, with atomic merge rollback on record failure.
+- **Telemetry**: Orchestrator records canonical `TaskRun` telemetry (`model_used`, `harness_used`, `started_at`, `completed_at`, `duration_ms`, `tokens_in`, `tokens_out` — measured via `rbuild_usage` (OpenCode) or the Task-result usage hook (Claude Code), null when unmeasured) in `record.cypher`, with atomic merge rollback on record failure.
 - When frontier drains: if `Feature.pr_number` is set (CI remediation), return to Stage 6; else auto-advance to Stage 5.
 
 ### Stage 5: Audit & Auto-Remediation

@@ -23,6 +23,14 @@ interface RegisteredCommand {
   execute: (input: { sessionID: string; prompt: { text: string }; delivery: string }) => Promise<void>
 }
 
+interface RegisteredTool {
+  name: string
+  description: string
+  input: unknown
+  options?: { codemode: boolean }
+  execute: (input: { sessionID: string }) => Promise<{ output?: Record<string, unknown>; content: string }>
+}
+
 interface PromptCall {
   sessionID: string
   delivery: string
@@ -31,7 +39,15 @@ interface PromptCall {
 
 const skills: RegisteredSkill[] = []
 const commands: RegisteredCommand[] = []
+const tools: RegisteredTool[] = []
 const prompted: PromptCall[] = []
+const sessions: Record<string, Record<string, unknown>> = {
+  ses_a: {
+    tokens: { input: 2, output: 300, reasoning: 62, cache: { read: 43110, write: 1 } },
+    cost: 0.12,
+    model: { providerID: "anthropic", id: "claude-sonnet-5" },
+  },
+}
 
 type SetupCtx = Parameters<Plugin.Plugin["setup"]>[0]
 
@@ -48,7 +64,17 @@ const ctx = {
       return { dispose: async () => {} }
     },
   },
+  tool: {
+    transform: async (cb: (editor: { add: (t: RegisteredTool) => void }) => void) => {
+      cb({ add: (t) => tools.push(t) })
+      return { dispose: async () => {} }
+    },
+  },
   session: {
+    get: async ({ sessionID }: { sessionID: string }) => {
+      if (!(sessionID in sessions)) throw new Error(`unknown session ${sessionID}`)
+      return sessions[sessionID]
+    },
     prompt: async (input: PromptCall) => {
       prompted.push(input)
     },
@@ -210,6 +236,31 @@ test("resume, fleet, and distill skills wire stage contracts and helpers cleanly
   assert.ok(cleanup.content.includes(join(root, "scripts", "fleet.py")))
   assert.ok(cleanup.content.includes("promote-shared"))
   assert.ok(cleanup.content.includes("archive-feature"))
+})
+
+test("registers rbuild_usage tool measuring real per-session token usage", async () => {
+  const usage = tools.find((t) => t.name === "rbuild_usage")
+  assert.ok(usage, "rbuild_usage tool registered")
+  assert.equal(usage.options?.codemode, false, "direct tool, not Code Mode-only")
+  assert.ok(usage.description.includes("tokens_in"), "description documents tokens_in")
+
+  const res = await usage.execute({ sessionID: "ses_a" })
+  assert.deepEqual(
+    [res.output?.tokens_in, res.output?.tokens_out, res.output?.total_tokens],
+    [43113, 362, 43475],
+    "tokens_in = input + cache read/write, tokens_out = output + reasoning",
+  )
+  assert.equal(res.output?.model, "anthropic/claude-sonnet-5")
+  assert.match(res.content, /^tokens_in=43113 tokens_out=362 total_tokens=43475 cost=0\.12 model=anthropic\/claude-sonnet-5$/)
+
+  const missing = await usage.execute({ sessionID: "ses_missing" })
+  assert.match(missing.content, /^unknown session ses_missing/)
+  assert.equal(missing.output, undefined)
+
+  assert.ok(
+    skills.every((s) => s.content.includes("rbuild_usage")),
+    "OpenCode runtime notes tell the orchestrator to measure via rbuild_usage",
+  )
 })
 
 test("commands forward arguments to session.prompt", async () => {

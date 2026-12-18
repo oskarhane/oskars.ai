@@ -80,9 +80,13 @@ RETURN b.name AS batch,
            }
          }
        } AS issues,
-       reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_in, 0) + coalesce(s.tokens_out, 0) } | acc + x) AS total_tokens,
-       reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_in, 0) } | acc + x) AS total_tokens_in,
-       reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_out, 0) } | acc + x) AS total_tokens_out,
+       CASE
+         WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.tokens_in } WHERE x IS NULL)
+          AND all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.tokens_out } WHERE x IS NULL) THEN null
+         ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_in, 0) + coalesce(s.tokens_out, 0) } | acc + x)
+       END AS total_tokens,
+       CASE WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.tokens_in } WHERE x IS NULL) THEN null ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_in, 0) } | acc + x) END AS total_tokens_in,
+       CASE WHEN all(x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN s.tokens_out } WHERE x IS NULL) THEN null ELSE reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.tokens_out, 0) } | acc + x) END AS total_tokens_out,
        reduce(acc = 0, x IN COLLECT { MATCH (:Issue)-[:RAN_IN]->(s:Session) RETURN coalesce(s.duration_ms, 0) } | acc + x) AS total_duration_ms,
        COUNT { MATCH (:Issue)-[:HAS_TELEMETRY]->(:RunTelemetry) } AS total_telemetry_runs,
        COUNT { MATCH (:Issue)-[:HAS_MESSAGE]->(:BoardMessage) } AS total_messages;

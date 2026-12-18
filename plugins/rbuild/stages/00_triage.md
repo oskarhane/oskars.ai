@@ -44,8 +44,9 @@ One job: classify `track` (`fast | standard`). For cohesive `fast` tasks, execut
    - Commit cleanly on `<branch>` inside `<ft>`.
 6. **Finish in ONE command**:
    ```bash
-   python3 "<plugin>/scripts/orch.py" fast-finish "<vault>" pass <elapsed_ms> "<1-line summary>"
+   python3 "<plugin>/scripts/orch.py" fast-finish "<vault>" pass <elapsed_ms> "<1-line summary>" [--tokens-in <n>] [--tokens-out <n>]
    ```
+   Measure tokens via the `rbuild_usage` tool with `$OPENCODE_SESSION_ID` (OpenCode); omit the flags when unmeasured (summary renders n/a, never 0).
    If running in a local sandbox with no git remote, run `python3 "<plugin>/scripts/orch.py" summary "<vault>" --worktree "<ft>"`, present the rendered summary + `` ```json rbuild-summary `` block verbatim, and **STOP HERE**. Otherwise proceed directly to `stages/06_pr.md`.
 
 ### Standard Track (Multi-Subsystem Parallel Work or Ambiguous Design)

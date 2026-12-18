@@ -812,8 +812,8 @@ def cmd_archive_feature(args):
             "task_runs": len(task_runs),
             "audits": len(audits),
             "duration_ms": sum(int(r.get("duration_ms") or 0) for r in trows),
-            "tokens_in": sum(int(r.get("tokens_in") or 0) for r in trows),
-            "tokens_out": sum(int(r.get("tokens_out") or 0) for r in trows),
+            "tokens_in": sum_measured(trows, "tokens_in"),
+            "tokens_out": sum_measured(trows, "tokens_out"),
         },
     }
 
@@ -909,6 +909,21 @@ def format_duration(ms):
 
 def format_int(n):
     return f"{int(n or 0):,}"
+
+
+def format_tokens(v):
+    return "n/a" if v is None else format_int(v)
+
+
+def format_tokens_cell(tokens_in, tokens_out):
+    if tokens_in is None and tokens_out is None:
+        return "n/a (unmeasured)"
+    return f"{format_int((tokens_in or 0) + (tokens_out or 0))} ({format_tokens(tokens_in)} in / {format_tokens(tokens_out)} out)"
+
+
+def sum_measured(rows, field):
+    values = [r.get(field) for r in rows if r.get(field) is not None]
+    return sum(int(v) for v in values) if values else None
 
 
 def cmd_record_report(args):
@@ -1008,6 +1023,8 @@ def cmd_record_report(args):
     run_dur_sum = 0
     run_tin_sum = 0
     run_tout_sum = 0
+    run_tin_measured = False
+    run_tout_measured = False
     task_runs_count = 0
     audits_count = 0
 
@@ -1027,8 +1044,10 @@ def cmd_record_report(args):
         run_dur_sum += dur
         if tin is not None:
             run_tin_sum += tin
+            run_tin_measured = True
         if tout is not None:
             run_tout_sum += tout
+            run_tout_measured = True
         if kind == "audit":
             audits_count += 1
         else:
@@ -1090,8 +1109,8 @@ def cmd_record_report(args):
     explicit_tout = int(opts["--tokens-out"]) if "--tokens-out" in opts else (int(report["tokens_out"]) if report.get("tokens_out") is not None else None)
 
     total_duration_ms = explicit_dur if explicit_dur is not None else run_dur_sum
-    total_tokens_in = explicit_tin if explicit_tin is not None else run_tin_sum
-    total_tokens_out = explicit_tout if explicit_tout is not None else run_tout_sum
+    total_tokens_in = explicit_tin if explicit_tin is not None else (run_tin_sum if run_tin_measured else None)
+    total_tokens_out = explicit_tout if explicit_tout is not None else (run_tout_sum if run_tout_measured else None)
     models_used = sorted(models)
     harnesses_used = sorted(harnesses)
 
@@ -1313,22 +1332,24 @@ def cmd_summary(args):
             h = rt.get("harness_used") or "unknown"
             models_all.add(m)
             harnesses_all.add(h)
-            entry = model_stats.setdefault(m, {"runs": 0, "passes": 0, "duration_ms": 0, "tokens_in": 0, "tokens_out": 0})
+            entry = model_stats.setdefault(m, {"runs": 0, "passes": 0, "duration_ms": 0, "tokens_in": None, "tokens_out": None})
             entry["runs"] += 1
             if rt.get("verdict") == "pass":
                 entry["passes"] += 1
             entry["duration_ms"] += int(rt.get("duration_ms") or 0)
-            entry["tokens_in"] += int(rt.get("tokens_in") or 0)
-            entry["tokens_out"] += int(rt.get("tokens_out") or 0)
+            if rt.get("tokens_in") is not None:
+                entry["tokens_in"] = (entry["tokens_in"] or 0) + int(rt["tokens_in"])
+            if rt.get("tokens_out") is not None:
+                entry["tokens_out"] = (entry["tokens_out"] or 0) + int(rt["tokens_out"])
         for bm in iss.get("messages") or []:
             all_messages.append((iss, bm))
 
     task_runs_count = sum(1 for _, rt in all_telemetry if rt.get("kind") == "task")
     audits_count = sum(1 for _, rt in all_telemetry if rt.get("kind") == "audit")
     total_dur = int(data.get("total_duration_ms") or 0) or sum(int(rt.get("duration_ms") or 0) for _, rt in all_telemetry)
-    total_tin = int(data.get("total_tokens_in") or 0) or sum(int(rt.get("tokens_in") or 0) for _, rt in all_telemetry)
-    total_tout = int(data.get("total_tokens_out") or 0) or sum(int(rt.get("tokens_out") or 0) for _, rt in all_telemetry)
-    total_toks = total_tin + total_tout
+    total_tin = data.get("total_tokens_in") if data.get("total_tokens_in") is not None else sum_measured([rt for _, rt in all_telemetry], "tokens_in")
+    total_tout = data.get("total_tokens_out") if data.get("total_tokens_out") is not None else sum_measured([rt for _, rt in all_telemetry], "tokens_out")
+    total_toks = None if total_tin is None and total_tout is None else (total_tin or 0) + (total_tout or 0)
 
     summary_obj = {
         "schema": "rfleet.summary.v1",
@@ -1384,7 +1405,7 @@ def cmd_summary(args):
             st = model_stats[m]
             rate = f"{round((st['passes'] / st['runs']) * 100)}%" if st["runs"] else "—"
             mb_lines.append(
-                f"| `{md_cell(m)}` | {st['runs']} | {rate} | {format_duration(st['duration_ms'])} | {format_int(st['tokens_in'])} | {format_int(st['tokens_out'])} |"
+                f"| `{md_cell(m)}` | {st['runs']} | {rate} | {format_duration(st['duration_ms'])} | {format_tokens(st['tokens_in'])} | {format_tokens(st['tokens_out'])} |"
             )
         model_breakdown_section = "\n".join(mb_lines)
     else:
@@ -1402,8 +1423,12 @@ def cmd_summary(args):
             pr_or_branch = f"[#{iss['pr_number']}]({iss['pr_url']})" if iss.get("pr_url") and iss.get("pr_number") else (iss.get("pr_url") or (f"`{iss['branch']}`" if iss.get("branch") else "—"))
             stacked_on = f"`{iss['stacked_on']}`" if iss.get("stacked_on") else "—"
             iss_dur = sum(int(s.get("duration_ms") or 0) for s in sessions) or sum(int(rt.get("duration_ms") or 0) for rt in (iss.get("telemetry") or []))
-            iss_tin = sum(int(s.get("tokens_in") or 0) for s in sessions) or sum(int(rt.get("tokens_in") or 0) for rt in (iss.get("telemetry") or []))
-            iss_tout = sum(int(s.get("tokens_out") or 0) for s in sessions) or sum(int(rt.get("tokens_out") or 0) for rt in (iss.get("telemetry") or []))
+            iss_tin = sum_measured(sessions, "tokens_in")
+            if iss_tin is None:
+                iss_tin = sum_measured(iss.get("telemetry") or [], "tokens_in")
+            iss_tout = sum_measured(sessions, "tokens_out")
+            if iss_tout is None:
+                iss_tout = sum_measured(iss.get("telemetry") or [], "tokens_out")
             iss_models = sorted(
                 {m for s in sessions for m in (s.get("models_used") or [])}
                 | {rt.get("model_used") for rt in (iss.get("telemetry") or []) if rt.get("model_used")}
@@ -1411,7 +1436,7 @@ def cmd_summary(args):
             models_col = ", ".join(f"`{md_cell(m)}`" for m in iss_models) if iss_models else "—"
             title_cell = f"{md_cell(iss['external_id'])}: {md_cell(iss['title'])}"
             iss_lines.append(
-                f"| {title_cell} | `{md_cell(iss['status'])}` | {md_cell(track)} | {pr_or_branch} | {stacked_on} | {format_duration(iss_dur)} | {format_int(iss_tin)} / {format_int(iss_tout)} | {models_col} |"
+                f"| {title_cell} | `{md_cell(iss['status'])}` | {md_cell(track)} | {pr_or_branch} | {stacked_on} | {format_duration(iss_dur)} | {format_tokens(iss_tin)} / {format_tokens(iss_tout)} | {models_col} |"
             )
         issues_table = "\n".join(iss_lines)
     else:
@@ -1473,9 +1498,7 @@ def cmd_summary(args):
         "task_runs_count": str(task_runs_count),
         "audits_count": str(audits_count),
         "total_duration": format_duration(total_dur),
-        "total_tokens": format_int(total_toks),
-        "total_tokens_in": format_int(total_tin),
-        "total_tokens_out": format_int(total_tout),
+        "total_tokens": format_tokens_cell(total_tin, total_tout),
         "models_used": ", ".join(f"`{m}`" for m in sorted(models_all)) if models_all else "—",
         "harnesses_used": ", ".join(f"`{h}`" for h in sorted(harnesses_all)) if harnesses_all else "—",
         "messages_count": str(len(all_messages)),

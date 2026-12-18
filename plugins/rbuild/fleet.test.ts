@@ -414,6 +414,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.ok(md.includes("claude-sonnet-5-5") && md.includes("claude-opus-4-6"), "models appear in breakdown")
     assert.ok(md.includes("linear:CORE-11") && md.includes("linear:CORE-10"), "stacked chain and issues rendered")
     assert.ok(md.includes("2m 50s"), "formatted total duration rendered")
+    assert.ok(md.includes("93,800 (82,000 in / 11,800 out)"), "measured fleet tokens render exactly")
     assert.ok(!md.includes("{{"), "no unresolved template placeholders left")
     const fleetJsonBlock = md.match(/```json rfleet-summary\n([\s\S]*?)\n```/)
     assert.ok(fleetJsonBlock, "rfleet summary includes fenced json rfleet-summary block for log parsers")
@@ -421,6 +422,58 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.equal(parsedFleet.schema, "rfleet.summary.v1")
     assert.equal(parsedFleet.batch, "batch-3")
     assert.equal(parsedFleet.messages_count, 2)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("fleet record-report and summary keep unmeasured tokens null instead of 0", { skip: !hasTools }, () => {
+  const base = mkdtempSync(join(tmpdir(), "rfleet-null-"))
+  const gc = join(base, "git-common")
+  const fleetVault = join(gc, "rbuild", "_fleet", "batch-null", "vault")
+  const featDir = join(gc, "rbuild", "tokenless-fix")
+  const fVault = join(featDir, "vault")
+  mkdirSync(featDir, { recursive: true })
+
+  try {
+    runRelate(
+      fleetVault,
+      readFileSync(join(cypherDir, "fleet-schema.cypher"), "utf8"),
+      ["--snapshot-format", "markdown", "--markdown-body-properties", readFileSync(join(cypherDir, "fleet-body-properties.txt"), "utf8").trim()],
+    )
+    runRelate(
+      fleetVault,
+      `CREATE (b:Batch {name: 'batch-null', source: 'github:oskarhane/oskars.ai', max_parallel: 10, limit: 20, status: 'active', created_at: '2026-12-18T09:00:00Z'})
+       CREATE (i:Issue {name: 'iss-null-1', external_id: 'github:oskarhane/oskars.ai#32', tracker: 'github', title: 'Token counts report 0', url: 'https://github.com/oskarhane/oskars.ai/issues/32', priority: 2, predicted_paths: [], status: 'claimed', at: '2026-12-18T09:00:00Z'})
+       CREATE (b)-[:CONTAINS]->(i);`,
+    )
+
+    runRelate(
+      fVault,
+      readFileSync(join(cypherDir, "schema.cypher"), "utf8"),
+      ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS],
+    )
+    runRelate(
+      fVault,
+      `CREATE (f:Feature {name: 'tokenless-fix', branch: 'oskar/tokenless-fix', base_branch: 'main', track: 'fast', stage: 'pr', status: 'done', external_id: 'github:oskarhane/oskars.ai#32', created_at: '2026-12-18T10:00:00Z'})
+       CREATE (au:Audit {name: 'audit-1', round: 1, verdict: 'pass', tests_passed: true, benchmarks_summary: 'none', blocking_findings: [], report: 'Green without token telemetry', model_used: 'glm-5-3', harness_used: 'opencode', duration_ms: 45000, at: '2026-12-18T10:06:00Z'})
+       CREATE (f)-[:HAS_AUDIT]->(au);`,
+    )
+
+    const rep = runFleet(["record-report", fleetVault, "iss-null-1", fVault, "--session-id", "ses_null", "--status", "pr_open"])
+    assert.ok(rep.tokens_in == null, "record-report reports null token totals when nothing was measured")
+    assert.ok(rep.tokens_out == null)
+
+    const summaryJson = runFleet(["summary", fleetVault, "--json"])
+    assert.ok(summaryJson.total_tokens_in == null, "fleet summary JSON keeps unmeasured tokens null")
+    assert.ok(summaryJson.total_tokens_out == null)
+    assert.ok(summaryJson.total_tokens == null)
+
+    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8" })
+    assert.equal(mdRes.status, 0, mdRes.stderr)
+    assert.ok(mdRes.stdout.includes("n/a (unmeasured)"), "fleet summary renders n/a instead of 0")
+    assert.ok(mdRes.stdout.includes("n/a / n/a"), "per-issue token columns render n/a")
+    assert.ok(!mdRes.stdout.includes("{{"), "no unresolved template placeholders left")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

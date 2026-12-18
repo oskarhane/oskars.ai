@@ -914,6 +914,8 @@ def detect_harness_name():
 def cmd_fast_finish(args):
     model = None
     harness = None
+    tokens_in = None
+    tokens_out = None
     positional = []
     i = 0
     while i < len(args):
@@ -923,12 +925,18 @@ def cmd_fast_finish(args):
         elif args[i] == "--harness" and i + 1 < len(args):
             harness = args[i + 1]
             i += 2
+        elif args[i] == "--tokens-in" and i + 1 < len(args):
+            tokens_in = max(0, int(args[i + 1]))
+            i += 2
+        elif args[i] == "--tokens-out" and i + 1 < len(args):
+            tokens_out = max(0, int(args[i + 1]))
+            i += 2
         else:
             positional.append(args[i])
             i += 1
     if len(positional) < 4:
         raise RuntimeError(
-            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>]"
+            "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>] [--tokens-in <n>] [--tokens-out <n>]"
         )
     vault = Path(positional[0])
     verdict = positional[1]
@@ -959,6 +967,8 @@ def cmd_fast_finish(args):
       at: p.at
     })
     CREATE (f)-[:HAS_AUDIT]->(na)
+    FOREACH (_ IN CASE WHEN p.tokens_in IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.tokens_in = p.tokens_in)
+    FOREACH (_ IN CASE WHEN p.tokens_out IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET na.tokens_out = p.tokens_out)
     WITH f, na
     OPTIONAL MATCH (f)-[:FROM_INPUT]->(inp:Input)
     WITH f, na, collect(DISTINCT inp) AS inputs
@@ -977,6 +987,8 @@ def cmd_fast_finish(args):
                 "model_used": model or os.environ.get("RBUILD_MODEL") or "default",
                 "harness_used": harness or detect_harness_name(),
                 "duration_ms": duration_ms,
+                "tokens_in": tokens_in,
+                "tokens_out": tokens_out,
                 "at": now,
             }
         },
@@ -1004,6 +1016,19 @@ def format_duration(ms):
 
 def format_int(n):
     return f"{int(n or 0):,}"
+
+
+def format_tokens_cell(tokens_in, tokens_out):
+    if tokens_in is None and tokens_out is None:
+        return "n/a (unmeasured)"
+    tin = format_int(tokens_in) if tokens_in is not None else "n/a"
+    tout = format_int(tokens_out) if tokens_out is not None else "n/a"
+    return f"{format_int((tokens_in or 0) + (tokens_out or 0))} ({tin} in / {tout} out)"
+
+
+def sum_measured(rows, field):
+    values = [r.get(field) for r in rows if r.get(field) is not None]
+    return sum(int(v) for v in values) if values else None
 
 
 def cmd_summary(args):
@@ -1060,8 +1085,9 @@ def cmd_summary(args):
     models = sorted({r["model_used"] for r in trows if r.get("model_used")})
     harnesses = sorted({r["harness_used"] for r in trows if r.get("harness_used")})
     total_dur = sum(int(r.get("duration_ms") or 0) for r in trows)
-    total_tin = sum(int(r.get("tokens_in") or 0) for r in trows)
-    total_tout = sum(int(r.get("tokens_out") or 0) for r in trows)
+    total_tin = sum_measured(trows, "tokens_in")
+    total_tout = sum_measured(trows, "tokens_out")
+    total_tokens = None if total_tin is None and total_tout is None else (total_tin or 0) + (total_tout or 0)
     task_runs = [r for r in trows if r.get("kind") == "task"]
     audits = feat.get("audits") or []
     decisions = feat.get("decisions") or []
@@ -1083,7 +1109,7 @@ def cmd_summary(args):
         "duration_ms": total_dur,
         "tokens_in": total_tin,
         "tokens_out": total_tout,
-        "total_tokens": total_tin + total_tout,
+        "total_tokens": total_tokens,
         "models_used": models,
         "harnesses_used": harnesses,
         "task_runs_count": len(task_runs),
@@ -1154,9 +1180,7 @@ def cmd_summary(args):
         "task_runs_count": str(len(task_runs)),
         "audits_count": str(len(audits)),
         "total_duration": format_duration(total_dur),
-        "total_tokens": format_int(total_tin + total_tout),
-        "total_tokens_in": format_int(total_tin),
-        "total_tokens_out": format_int(total_tout),
+        "total_tokens": format_tokens_cell(total_tin, total_tout),
         "models_used": ", ".join(f"`{m}`" for m in models) if models else "—",
         "harnesses_used": ", ".join(f"`{h}`" for h in harnesses) if harnesses else "—",
         "messages_count": str(len(mrows)),

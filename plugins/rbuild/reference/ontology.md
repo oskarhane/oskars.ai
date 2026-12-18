@@ -135,8 +135,8 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `started_at` (string, UTC ISO-8601)
 - `completed_at` (string, UTC ISO-8601)
 - `duration_ms` (integer, `>= 0`)
-- `tokens_in` (integer, optional; omit/null if harness does not expose)
-- `tokens_out` (integer, optional; omit/null if harness does not expose)
+- `tokens_in` (integer, optional; measured via `rbuild_usage` (OpenCode) or the Task-result usage hook (Claude Code); null when unmeasured — rendered n/a, never 0)
+- `tokens_out` (integer, optional; same measurement rule as `tokens_in`)
 - `checks_run` (list of string, from `<INBOX>/<slug>.json`)
 - `at` (string)
 
@@ -185,8 +185,8 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `model_used` (string, non-blank)
 - `harness_used` (string, non-blank)
 - `duration_ms` (integer, `>= 0`)
-- `tokens_in` (integer, optional)
-- `tokens_out` (integer, optional)
+- `tokens_in` (integer, optional; measured as for `TaskRun`)
+- `tokens_out` (integer, optional; measured as for `TaskRun`)
 - `at` (string)
 
 ### `Question` (Headless / Fleet Human Q&A)

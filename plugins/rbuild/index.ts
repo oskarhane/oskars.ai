@@ -14,6 +14,18 @@ const skillId = (slug: Slug): SkillId =>
 
 const SLUG_REF_RE = new RegExp(`/rbuild:(${SLUGS.join("|")})\\b`, "g")
 
+const USAGE_INPUT = {
+  type: "object",
+  properties: {
+    sessionID: {
+      type: "string",
+      description: "OpenCode session ID — a completed subagent's ses_... handle or $OPENCODE_SESSION_ID for the current session",
+    },
+  },
+  required: ["sessionID"],
+  additionalProperties: false,
+}
+
 const OPENCODE_NOTES = `
 
 ## OpenCode runtime notes
@@ -22,6 +34,7 @@ You are running under OpenCode, not Claude Code. Apply these mappings to the ins
 
 - Set \`harness_used\` to \`"opencode"\` in telemetry records.
 - Subagent dispatches use the \`subagent\` tool (parallel calls in one message). Handle each completion as it arrives. On a warm \`retry\` of an implementer, pass the implementer's returned \`sessionID\` to \`subagent\` with only the failed-criteria delta prompt so it keeps its warm context; always spawn a fresh \`subagent\` (no \`sessionID\`) for \`fallback\`, reviewers, and auditors.
+- Token telemetry: after each subagent completes, call the \`rbuild_usage\` tool with the subagent's \`sessionID\` (or \`$OPENCODE_SESSION_ID\` in fast track) and put its \`tokens_in\`/\`tokens_out\` into the verdict JSON / \`record-audit\` params / \`fast-finish --tokens-in <n> --tokens-out <n>\`; never invent counts, omit them when unmeasured (rendered n/a, never 0).
 - \`rbuild-researcher\`, \`rbuild-implementer\`, \`rbuild-reviewer\`, and \`rbuild-auditor\` are not registered agents here. Dispatch the built-in \`general\` subagent instead, moving the closing \`Agent file: <path>.\` field to the front as \`Read <path> and follow it.\` so each path appears once:
   - \`rbuild-researcher\`: \`${join(root, "agents", "rbuild-researcher.md")}\`
   - \`rbuild-implementer\`: \`${join(root, "agents", "rbuild-implementer.md")}\`
@@ -102,6 +115,41 @@ const plugin: Plugin.Plugin = {
           },
         })
       }
+    })
+
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "rbuild_usage",
+        description:
+          "Measured token usage for one OpenCode session. rbuild orchestrators call it with a completed subagent's sessionID before recording TaskRun/Audit telemetry: tokens_in = input + cache read/write, tokens_out = output + reasoning.",
+        input: USAGE_INPUT,
+        options: { codemode: false },
+        execute: async (input) => {
+          const { sessionID } = input as { sessionID: string }
+          let info
+          try {
+            info = await ctx.session.get({ sessionID })
+          } catch {
+            return { content: `unknown session ${sessionID} — no usage recorded` }
+          }
+          const t = info.tokens ?? { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+          const tokensIn = t.input + t.cache.read + t.cache.write
+          const tokensOut = t.output + t.reasoning
+          const model = info.model ? `${info.model.providerID}/${info.model.id}` : "unknown"
+          const output = {
+            sessionID,
+            tokens_in: tokensIn,
+            tokens_out: tokensOut,
+            total_tokens: tokensIn + tokensOut,
+            cost: info.cost ?? 0,
+            model,
+          }
+          return {
+            output,
+            content: `tokens_in=${tokensIn} tokens_out=${tokensOut} total_tokens=${tokensIn + tokensOut} cost=${info.cost ?? 0} model=${model}`,
+          }
+        },
+      })
     })
   },
 }

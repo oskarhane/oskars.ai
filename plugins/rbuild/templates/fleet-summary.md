@@ -13,7 +13,7 @@
 | Sessions | {{sessions_count}} |
 | Task Runs / Audits | {{task_runs_count}} / {{audits_count}} |
 | Total Duration | {{total_duration}} |
-| Total Tokens | {{total_tokens}} ({{total_tokens_in}} in / {{total_tokens_out}} out) |
+| Total Tokens | {{total_tokens}} |
 | Models Used | {{models_used}} |
 | Harnesses Used | {{harnesses_used}} |
 | Message Board Entries Stored | {{messages_count}} |

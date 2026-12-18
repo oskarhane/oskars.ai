@@ -1,0 +1,17 @@
+{
+  "description": "Attaches measured subagent token usage next to Task tool results for rbuild telemetry",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/claude-usage-hook.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
