@@ -1,0 +1,1 @@
+Input=raw_text;Design=architecture,constraints,findings;FeatureSpec=integration_plan,test_strategy,benchmark_strategy;Decision=rationale;Task=test_plan;Message=text;Question=text;Audit=report
