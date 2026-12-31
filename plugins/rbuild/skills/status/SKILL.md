@@ -6,10 +6,9 @@ Inspect the rbuild vault for `$ARGUMENTS` (optional feature slug).
 
 ## Step 0: Resolve vault
 
-- `GC` = `git rev-parse --git-common-dir` (absolute path).
 - If `$ARGUMENTS` is given, use its first non-flag token as `<slug>`.
-- If absent, check `<GC>/rbuild/*`: if exactly one exists, use it; otherwise list available feature slugs and ask which one.
-- `VAULT` = `GC/rbuild/<slug>/vault`. Verify `relate --version` (`>= 1.4.0`) and that `VAULT` exists.
+- If absent, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths`: if exactly one feature has `vault_exists: true`, use it; otherwise list available feature slugs and ask which one.
+- Resolve `VAULT` via `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths <slug>` (persistent XDG vault, with legacy `<GC>/rbuild/<slug>/vault` fallback — works even after `/rbuild:cleanup` removed the worktree). Verify `relate --version` (`>= 1.4.0`) and that `VAULT` exists.
 
 ## Step 1: Query live read-only (in parallel)
 

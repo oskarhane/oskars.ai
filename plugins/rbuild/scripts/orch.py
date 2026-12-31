@@ -11,6 +11,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from _measured import TOKEN_FLAG_KEYS, add_measured, coerce_measured, format_duration, format_measured_pair, sum_measured
+from _paths import (
+    feature_wt_dir,
+    fleet_wt_dir,
+    list_feature_vaults,
+    list_fleet_vaults,
+    repo_data_dir,
+    repo_key,
+    resolve_feature_vault,
+    resolve_git_common_dir,
+    resolve_shared_dir_for_read,
+    shared_dir,
+)
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
@@ -768,6 +780,89 @@ def detect_default_base():
     return "main"
 
 
+def cmd_paths(args):
+    positional = []
+    gc_arg = None
+    i = 0
+    while i < len(args):
+        if args[i] == "--gc" and i + 1 < len(args):
+            gc_arg = args[i + 1]
+            i += 2
+        else:
+            positional.append(args[i])
+            i += 1
+    gc = resolve_git_common_dir(gc_arg)
+    rkey = repo_key(gc)
+    ddir = repo_data_dir(gc)
+    sdir = shared_dir(gc)
+
+    if positional:
+        slug = positional[0].strip()
+        if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", slug) or slug in ("tree", "vault", "scripts", "inbox", "_shared"):
+            raise RuntimeError(f"invalid kebab-case slug: {slug!r}")
+        vault = resolve_feature_vault(gc, slug)
+        wt = feature_wt_dir(gc, slug)
+        print(
+            json.dumps(
+                {
+                    "slug": slug,
+                    "gc": str(gc),
+                    "repo_key": rkey,
+                    "data_dir": str(ddir),
+                    "vault": str(vault),
+                    "vault_exists": vault.exists(),
+                    "wt": str(wt),
+                    "wt_exists": wt.exists(),
+                    "ft": str(wt / "tree"),
+                    "scripts": str(wt / "scripts"),
+                    "inbox": str(wt / "inbox"),
+                    "shared": str(sdir),
+                }
+            )
+        )
+        return
+
+    vault_by_slug = dict(list_feature_vaults(gc))
+    slugs = set(vault_by_slug)
+    wt_root = gc / "rbuild"
+    if wt_root.exists():
+        for entry in wt_root.iterdir():
+            if entry.is_dir() and not entry.name.startswith("_"):
+                slugs.add(entry.name)
+
+    features = []
+    for slug in sorted(slugs):
+        vault = vault_by_slug.get(slug) or resolve_feature_vault(gc, slug)
+        wt = feature_wt_dir(gc, slug)
+        features.append(
+            {
+                "slug": slug,
+                "vault": str(vault),
+                "vault_exists": vault.exists(),
+                "wt": str(wt),
+                "wt_exists": wt.exists(),
+            }
+        )
+
+    fleets = [
+        {"batch": batch, "vault": str(fvault), "dir": str(fleet_wt_dir(gc, batch))}
+        for batch, fvault in list_fleet_vaults(gc)
+    ]
+
+    print(
+        json.dumps(
+            {
+                "gc": str(gc),
+                "repo_key": rkey,
+                "data_dir": str(ddir),
+                "shared": str(sdir),
+                "features": features,
+                "fleets": fleets,
+            }
+        )
+    )
+
+
 def cmd_fast_start(args):
     if not args:
         raise RuntimeError(
@@ -797,22 +892,22 @@ def cmd_fast_start(args):
         else:
             i += 1
 
-    rc, gc_raw, err = run_git(["rev-parse", "--git-common-dir"])
-    if rc != 0:
-        raise RuntimeError(f"not a git repo: {err}")
-    gc = str(Path(gc_raw).resolve())
+    gc_path = resolve_git_common_dir()
+    gc = str(gc_path)
     base = base or detect_default_base()
     prefix = prefix or detect_branch_prefix()
     if prefix == "rbuild":
         raise RuntimeError("branch prefix 'rbuild' is reserved for task worktrees (rbuild/<feature>/<task>); use e.g. --prefix feat")
     branch = f"{prefix}/{slug}"
 
-    wt = Path(gc) / "rbuild" / slug
+    wt = feature_wt_dir(gc_path, slug)
     ft = wt / "tree"
-    vault = wt / "vault"
+    vault = resolve_feature_vault(gc_path, slug)
     scripts = wt / "scripts"
+    inbox = wt / "inbox"
     wt.mkdir(parents=True, exist_ok=True)
     scripts.mkdir(parents=True, exist_ok=True)
+    inbox.mkdir(parents=True, exist_ok=True)
 
     existing = list_worktrees_by_branch()
     if branch in existing:
@@ -875,8 +970,8 @@ def cmd_fast_start(args):
             raise RuntimeError(f"fast-start feature create failed: {ierr}")
 
     shared_notes = []
-    shared_dir = Path(gc) / "rbuild" / "_shared"
-    if shared_dir.exists():
+    shared_read = resolve_shared_dir_for_read(gc_path)
+    if shared_read.exists():
         fleet_script = PLUGIN_ROOT / "scripts" / "fleet.py"
         if fleet_script.exists():
             boot = subprocess.run(
@@ -895,10 +990,13 @@ def cmd_fast_start(args):
             {
                 "slug": slug,
                 "gc": gc,
+                "repo_key": repo_key(gc_path),
+                "data_dir": str(repo_data_dir(gc_path)),
                 "wt": str(wt),
                 "ft": str(ft),
                 "vault": str(vault),
                 "scripts": str(scripts),
+                "inbox": str(inbox),
                 "branch": branch,
                 "base": base,
                 "shared_notes": shared_notes,
@@ -1021,7 +1119,6 @@ def cmd_summary(args):
         raise RuntimeError("usage: orch.py summary <VAULT> [--worktree <FT>] [--json]")
 
     vault = Path(positional[0]).resolve()
-    ft_path = worktree or str(vault.parent / "tree")
     feature_sql = (CYPHER_DIR / "feature.cypher").read_text(encoding="utf-8")
     telemetry_sql = (CYPHER_DIR / "telemetry.cypher").read_text(encoding="utf-8")
     scripts_sql = (CYPHER_DIR / "script-list.cypher").read_text(encoding="utf-8")
@@ -1042,6 +1139,18 @@ def cmd_summary(args):
     if frc != 0 or not frows:
         raise RuntimeError(f"summary failed: {ferr or 'no Feature node found'}")
     feat = frows[0]
+
+    ft_path = worktree
+    if not ft_path:
+        branch_name = feat.get("branch")
+        if branch_name:
+            try:
+                ft_path = list_worktrees_by_branch().get(branch_name)
+            except RuntimeError:
+                ft_path = None
+        if not ft_path:
+            legacy_tree = vault.parent / "tree"
+            ft_path = str(legacy_tree) if legacy_tree.exists() else "none"
 
     trc, _, terr, trows = run_relate(vault, telemetry_sql, read_only=True)
     if trc != 0:
@@ -1137,7 +1246,9 @@ def cmd_summary(args):
     next_steps = []
     if pr_url:
         next_steps.append(f"- Review and merge draft PR: {pr_url}")
-    next_steps.append(f"- Clean up local worktree/vault later via `/rbuild:cleanup {feat.get('slug')}`.")
+    next_steps.append(
+        f"- Clean up local worktree later via `/rbuild:cleanup {feat.get('slug')}` (vault is preserved; pass `--purge` to delete it too)."
+    )
     next_steps_section = "\n".join(next_steps)
 
     template = (TEMPLATE_DIR / "rbuild-summary.md").read_text(encoding="utf-8")
@@ -1176,10 +1287,11 @@ def cmd_summary(args):
 def main():
     if len(sys.argv) < 2:
         raise RuntimeError(
-            "usage: orch.py <fast-start|fast-finish|summary|init-feature|save-fast|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
+            "usage: orch.py <paths|fast-start|fast-finish|summary|init-feature|save-fast|save-design|save-spec|save-tasks|post-msg|resolve-msg|worktrees|auto-gate|land-and-record> ..."
         )
     cmd, rest = sys.argv[1], sys.argv[2:]
     dispatch = {
+        "paths": cmd_paths,
         "fast-start": cmd_fast_start,
         "fast-finish": cmd_fast_finish,
         "summary": cmd_summary,

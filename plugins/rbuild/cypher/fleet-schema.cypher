@@ -25,6 +25,7 @@ CREATE CONSTRAINT issue_priority FOR (n:Issue) REQUIRE n.priority IS :: INTEGER;
 CREATE CONSTRAINT issue_priority_exists FOR (n:Issue) REQUIRE n.priority IS NOT NULL;
 CREATE CONSTRAINT issue_predicted_paths FOR (n:Issue) REQUIRE n.predicted_paths IS :: LIST<STRING NOT NULL>;
 CREATE CONSTRAINT issue_feature_slug FOR (n:Issue) REQUIRE n.feature_slug IS :: STRING;
+CREATE CONSTRAINT issue_feature_vault FOR (n:Issue) REQUIRE n.feature_vault IS :: STRING;
 CREATE CONSTRAINT issue_branch FOR (n:Issue) REQUIRE n.branch IS :: STRING;
 CREATE CONSTRAINT issue_base_branch FOR (n:Issue) REQUIRE n.base_branch IS :: STRING;
 CREATE CONSTRAINT issue_stacked_on FOR (n:Issue) REQUIRE n.stacked_on IS :: STRING;

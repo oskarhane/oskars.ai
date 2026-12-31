@@ -18,7 +18,13 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/ontology.md` and `${CLAUDE_PLUGIN_ROOT}/re
 
 ## Step 0: Initialize Fleet Vault
 
-Resolve `GC` = `git rev-parse --git-common-dir` (absolute), `BASE` = repo default branch, `BATCH` = kebab-case batch slug (e.g. `fleet-20261206-1600`), `FLEET_DIR` = `GC/rbuild/_fleet/<BATCH>`, `FLEET_VAULT` = `FLEET_DIR/vault`.
+Resolve `BASE` = repo default branch, `BATCH` = kebab-case batch slug (e.g. `fleet-20261206-1600`), then resolve paths via:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" paths "$BATCH"
+```
+
+Parse `GC` (`gc`), `FLEET_DIR` (`fleet_dir` = `<GC>/rbuild/_fleet/<BATCH>`, ephemeral run logs & manifests), and `FLEET_VAULT` (`fleet_vault` under `${RBUILD_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/rbuild}/<repo>/fleets/<BATCH>/vault`, persistent).
 
 Write `<FLEET_DIR>/batch.json` (`{name, source, max_parallel, limit, budget_tokens}`) and initialize the Fleet Markdown vault:
 
@@ -50,7 +56,7 @@ Repeat until no `queued`, `claimed`, `running`, or `waiting_human` issues remain
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" claim-slots "$FLEET_VAULT" "$BASE"
    ```
-   Each returned entry carries `name`, `external_id`, `feature_slug`, `base_branch` (automatically set to an upstream/conflicting peer's `pr_open` branch when stacking!), `stacked_on`, `title`, and `url`.
+   Each returned entry carries `name`, `external_id`, `feature_slug`, `feature_vault`, `base_branch` (automatically set to an upstream/conflicting peer's `pr_open` branch when stacking!), `stacked_on`, `title`, and `url`.
 2. **For every claimed issue**:
    - **Tracker writeback (claim)**: move the issue to *In Progress* (Linear) or label/assign it (GitHub) using the environment's tracker tool.
    - **Spawn isolated rbuild session** passing `--headless --external-id <external_id> --base <base_branch>`:
@@ -73,16 +79,16 @@ Repeat until no `queued`, `claimed`, `running`, or `waiting_human` issues remain
      - Update fleet issue to `status: 'waiting_human'`, `session.status: 'parked'`.
      - Immediately loop back to step 1 to backfill the freed slot with the next non-conflicting issue.
    - **Green Draft PR opened / Merged (`pr_open` or `done`)**:
-     - **Record holistic telemetry & message board into the Fleet Relate DB** (ALWAYS run before any worktree/vault cleanup — captures per-run timing, tokens, models, harnesses as `RunTelemetry` and every agent message board entry as `BoardMessage`, so all stats and board history survive worktree deletion):
+     - **Record holistic telemetry & message board into the Fleet Relate DB** (ALWAYS run when a child finishes — captures per-run timing, tokens, models, harnesses as `RunTelemetry` and every agent message board entry as `BoardMessage`, and links `Issue.feature_vault` to the persistent feature vault):
        ```bash
-       python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" record-report "$FLEET_VAULT" "$ISSUE_NAME" "$GC/rbuild/$FEATURE_SLUG/vault" --session-id "$SESSION_ID" --status <pr_open|done> [--tokens-in <N>] [--tokens-out <N>] [--cache-read <N>] [--cache-write <N>] [--duration-ms <N>]
+       python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" record-report "$FLEET_VAULT" "$ISSUE_NAME" auto --gc "$GC" --session-id "$SESSION_ID" --status <pr_open|done> [--tokens-in <N>] [--tokens-out <N>] [--cache-read <N>] [--cache-write <N>] [--duration-ms <N>]
        ```
-       (If the child emitted a `` ```json rbuild-summary `` block or session token totals, pass them via `--tokens-in` / `--tokens-out` / `--cache-read` / `--cache-write` / `--duration-ms` or `--report-json`; when the PR is later merged, re-run `record-report` with `--status done` — it is idempotent.)
+       (`auto --gc "$GC"` automatically resolves the issue's persistent `feature_vault` — or pass the explicit `$FEATURE_VAULT` path. If the child emitted a `` ```json rbuild-summary `` block or session token totals, pass them via `--tokens-in` / `--tokens-out` / `--cache-read` / `--cache-write` / `--duration-ms` or `--report-json`; when the PR is later merged, re-run `record-report` with `--status done` — it is idempotent.)
      - **Tracker writeback (In Review / Done)**: comment on the Linear/GitHub issue with the draft PR URL + concise summary (noting if stacked on `<stacked_on>`) and move Linear state to *In Review* (or *Done* when merged).
      - Promote reusable scripts & global gotchas to `_shared/` (if not already promoted by Stage 6).
      - Immediately loop back to step 1 — any issue waiting on or stacking onto this branch is now unblocked!
    - **Failed / escalated**:
-     - Record partial telemetry & message board via `fleet.py record-report "$FLEET_VAULT" "$ISSUE_NAME" "$GC/rbuild/$FEATURE_SLUG/vault" --session-id "$SESSION_ID" --status failed` (so failure timing, tokens, models, and board gotchas are preserved), leave a concise failure note on the tracker (if appropriate), and backfill the freed slot.
+     - Record partial telemetry & message board via `fleet.py record-report "$FLEET_VAULT" "$ISSUE_NAME" auto --gc "$GC" --session-id "$SESSION_ID" --status failed` (so failure timing, tokens, models, and board gotchas are preserved), leave a concise failure note on the tracker (if appropriate), and backfill the freed slot.
 4. **Stall Recovery (Nudge Rule)**:
    - Whenever checking progress (e.g. on a wake or timer, or reading `${CLAUDE_PLUGIN_ROOT}/cypher/fleet-status.cypher` with `--read-only=live`), check `session.status` for every `running` issue and list active child subagents (`session.list(busy: true, children: true)`).
    - If a `running` child session is `idle` AND has **zero** busy child subagents AND has not reported `pr_open`, `PARKED_QUESTIONS`, or `failed`: read its last assistant message (`session.messages(lastAssistant: true)`) and nudge it via `session.send(sessionId, "Your background work appears idle/complete — pick up its result and continue through draft PR.")` (cap at 2 nudges per session before escalating).

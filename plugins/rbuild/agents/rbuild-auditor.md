@@ -28,7 +28,7 @@ Derive `<plugin>` (two levels above `/agents/rbuild-auditor.md`). Read the full 
 relate query --read-only=live --database <VAULT> --mode jsonl < <plugin>/cypher/feature.cypher
 ```
 
-In `[mode:single-task task:<task-slug>]`, also validate `<VAULT minus /vault>/inbox/<task-slug>.json` via `<plugin>/cypher/check-result.cypher` (`--read-only=live --param 'slug="<task-slug>"' --fetch-params result=...`) — any `missing_outputs`, `invalid_outputs`, or `unknown_outputs` fails both the task and the audit.
+In `[mode:single-task task:<task-slug>]`, also validate `<SCRIPTS minus /scripts>/inbox/<task-slug>.json` via `<plugin>/cypher/check-result.cypher` (`--read-only=live --param 'slug="<task-slug>"' --fetch-params result=...`) — any `missing_outputs`, `invalid_outputs`, or `unknown_outputs` fails both the task and the audit.
 
 Every file read, git diff, test, and benchmark runs inside `<FT>` (`git -C <FT> …`), never in the main checkout. Never write or edit repository files.
 

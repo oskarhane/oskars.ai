@@ -20,16 +20,16 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
      ```
      Read-only tasks (`research|decision`) receive `FT` read-only.
    - Record start time (`started_at`, `START_MS`) and **launch the ENTIRE claimed frontier in parallel in a single turn** (`run_in_background: true` / `background: true`; never serialize independent ready tasks one-by-one):
-     - **Fresh attempt** (attempt 1, `fallback`, or resumed without handle): dispatch `rbuild-implementer` with **ONLY this exact 1-line prompt (≤ 350 chars — append NOTHING: no title, acceptance, design, file paths, or code snippets; the agent reads its brief from the vault itself)**:
+     - **Fresh attempt** (attempt 1, `fallback`, or resumed without handle): dispatch `rbuild-implementer` with **ONLY this exact 1-line prompt (append NOTHING: no title, acceptance, design, file paths, or code snippets; the agent reads its brief from the vault itself)**:
        ```text
-       rbuild task `<task-slug>`. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-implementer.md.
+       rbuild task `<task-slug>`. Vault: <VAULT>. WT: <WT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-implementer.md.
        ```
        Keep the returned subagent handle (`sessionID` / agent resume ID).
      - **Warm retry** (`retry` policy with live handle, **only after Step 4 recorded the failed attempt**): resume that handle with ONLY the failed criteria (`Retry <task-slug>. Fix these failed criteria, re-run checks, rewrite <INBOX>/<task-slug>.json, reply done <task-slug>:\n- <criterion>`).
    - Stay context-blind while subagents run — end the turn and wait for completions.
 3. **ADAPTIVE REVIEW (or Combined Review+Audit on 1-task features)**:
    - `failed <slug>: <reason>` or missing `<INBOX>/<slug>.json` → verdict `fail`.
-   - **1-task combined Review+Audit**: when the feature graph has **only 1 task total** (no multi-task merge seams), do NOT run `rbuild-reviewer` followed by a duplicate Stage 5 auditor on the identical commit. Instead dispatch **one** fresh `rbuild-auditor` in combined mode with **ONLY this exact 1-line prompt (≤ 350 chars — append NOTHING)**:
+   - **1-task combined Review+Audit**: when the feature graph has **only 1 task total** (no multi-task merge seams), do NOT run `rbuild-reviewer` followed by a duplicate Stage 5 auditor on the identical commit. Instead dispatch **one** fresh `rbuild-auditor` in combined mode with **ONLY this exact 1-line prompt (append NOTHING)**:
      ```text
      rbuild audit `<feature-slug>` [mode:single-task task:<task-slug>]. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/rbuild-auditor.md.
      ```
@@ -39,7 +39,7 @@ Clear `INBOX` (`find "$INBOX" -type f -delete`). Loop until `dispatch.cypher` re
      - **`auto`**: run `python3 "<plugin>/scripts/orch.py" auto-gate "$VAULT" "$INBOX" "$BRANCH" <slug> [worktree]`. `ok: true` → `pass` (zero LLM cost). `ok: false` only for `out-of-scope change:` → promote to `targeted`; missing/invalid output → `fail`.
      - **`targeted` / `deep`**: dispatch a **fresh** `rbuild-reviewer` in background (batch up to 4 `targeted` tasks; run `deep` alone) with **ONLY this exact 1-line prompt per task (append NOTHING else)**:
        ```text
-       rbuild task `<task-slug>` [tier:<targeted|deep>]. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-reviewer.md.
+       rbuild task `<task-slug>` [tier:<targeted|deep>]. Vault: <VAULT>. WT: <WT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-reviewer.md.
        ```
 4. **LAND + RECORD + CLEANUP (ALWAYS run on BOTH pass and fail — before any retry!)**:
    - Compute `completed_at`, `duration_ms`, `model_used`, `harness_used`, and `tokens_in`/`tokens_out` (+ `cache_read`/`cache_write` breakdown) when measured — OpenCode: `rbuild_usage` tool with the subagent's `sessionID`; Claude Code: the `rbuild subagent usage:` line the rbuild hook attaches to the Task result; never invent, omit when unmeasured (rendered n/a, never 0) — and on fail `next_status` (`retry`/`fallback` with `attempt < 2` → `pending`; `skip` → `cancelled`; `escalate`/`stop`/exhausted → `failed`).

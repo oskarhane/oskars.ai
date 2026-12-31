@@ -91,13 +91,17 @@ Local development in `opencode.json(c)`:
 }
 ```
 
-## Local Vault Layout
+## Local Vault & Workspace Layout
 
-Everything lives under `<git-common-dir>/rbuild/<slug>/` (untracked, machine-local, never committed):
+Persistent Relate Markdown vaults and `_shared/` learnings live under the XDG data directory (`${XDG_DATA_HOME:-~/.local/share}/rbuild/<repo>/`, overrideable via `RBUILD_DATA_DIR`) keyed by the normalized git remote (e.g. `github.com/org/repo`, or `_local/<dir>-<hash8>` when no remote is set). Vaults survive `/rbuild:cleanup` (pass `--purge` to delete a feature vault) and repo clone deletion. Ephemeral git worktrees, scripts, and hand-off files remain under `<git-common-dir>/rbuild/`:
 
 ```text
+${RBUILD_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/rbuild}/<repo>/
+  features/<slug>/vault/   Persistent per-feature Relate Markdown vault (--snapshot-format markdown)
+  fleets/<batch>/vault/    Persistent per-fleet Relate Markdown vault
+  _shared/                 Durable repo scripts, gotcha notes, and history.jsonl
+
 <git-common-dir>/rbuild/<slug>/
-  vault/          Relate Markdown vault (--snapshot-format markdown)
   scripts/        Code Mode reusable scripts created by agents (3+ steps / token-heavy)
   inbox/          Atomic per-task deliverable hand-off files (<task-slug>.json)
   tree/           Feature git worktree (feature branch; never touches main checkout)
@@ -115,7 +119,8 @@ plugins/rbuild/
   reference/                   Normative ontology, Cypher operating rules, adaptive review & Code Mode
   cypher/                      Schema, body-properties, validate, dispatch, record, audit, feature, board, scripts, telemetry
   agents/                      researcher, implementer, reviewer, auditor
-  scripts/orch.py              Mechanical orchestrator helper (fast-start/finish, batch worktrees, auto-gate, atomic land+record+rollback; Python 3 stdlib)
+  scripts/_paths.py            Shared XDG persistent vault & ephemeral worktree path resolver (normalized remote key + legacy fallback)
+  scripts/orch.py              Mechanical orchestrator helper (paths, fast-start/finish, batch worktrees, auto-gate, atomic land+record+rollback; Python 3 stdlib)
   scripts/critic.py            Opt-in zero-tool single-turn design/diff critic (opencode/claude; RBUILD_CRITIC_MODEL)
   scripts/fleet.py             Fleet coordinator helper (dedupe, conflict-aware slot scheduler, stacked branches, Q&A batching, record-report, summary, _shared cache; Python 3 stdlib)
   scripts/bump-versions.mjs    Lockstep semver bump for package.json & .claude-plugin/plugin.json
