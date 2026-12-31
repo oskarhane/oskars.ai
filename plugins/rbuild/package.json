@@ -30,6 +30,8 @@
     "reference",
     "cypher",
     "scripts",
+    "!scripts/__pycache__",
+    "!**/*.pyc",
     "templates",
     "SPEC.md"
   ],
