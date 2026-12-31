@@ -27,6 +27,7 @@ interface RegisteredTool {
   name: string
   description: string
   input: unknown
+  output?: unknown
   options?: { codemode: boolean }
   execute: (input: { sessionID: string }) => Promise<{ output?: Record<string, unknown>; content: string }>
 }
@@ -244,6 +245,11 @@ test("registers rbuild_usage tool measuring real per-session token usage", async
   assert.ok(usage, "rbuild_usage tool registered")
   assert.equal(usage.options?.codemode, false, "direct tool, not Code Mode-only")
   assert.ok(usage.description.includes("tokens_in"), "description documents tokens_in")
+  const outputSchema = usage.output as { required?: string[] } | undefined
+  assert.ok(
+    outputSchema && Array.isArray(outputSchema.required) && outputSchema.required.length >= 8,
+    "output schema declared — a tool result carrying output is rejected by the server without one",
+  )
 
   const res = await usage.execute({ sessionID: "ses_a" })
   assert.deepEqual(

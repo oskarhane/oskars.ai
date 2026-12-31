@@ -26,6 +26,22 @@ const USAGE_INPUT = {
   additionalProperties: false,
 }
 
+const USAGE_OUTPUT = {
+  type: "object",
+  properties: {
+    sessionID: { type: "string" },
+    tokens_in: { type: "number" },
+    tokens_out: { type: "number" },
+    total_tokens: { type: "number" },
+    cache_read: { type: "number" },
+    cache_write: { type: "number" },
+    cost: { type: "number" },
+    model: { type: "string" },
+  },
+  required: ["sessionID", "tokens_in", "tokens_out", "total_tokens", "cache_read", "cache_write", "cost", "model"],
+  additionalProperties: false,
+}
+
 const OPENCODE_NOTES = `
 
 ## OpenCode runtime notes
@@ -123,6 +139,7 @@ const plugin: Plugin.Plugin = {
         description:
           "Measured token usage for one OpenCode session. rbuild orchestrators call it with a completed subagent's sessionID before recording TaskRun/Audit telemetry: tokens_in = input + cache read/write, tokens_out = output + reasoning, cache_read/cache_write reported as a breakdown of tokens_in.",
         input: USAGE_INPUT,
+        output: USAGE_OUTPUT,
         options: { codemode: false },
         execute: async (input) => {
           const { sessionID } = input as { sessionID: string }
