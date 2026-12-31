@@ -483,6 +483,26 @@ test("fleet record-report and summary keep unmeasured tokens null instead of 0",
     assert.ok(mdRes.stdout.includes("n/a (unmeasured)"), "fleet summary renders n/a instead of 0")
     assert.ok(mdRes.stdout.includes("n/a / n/a"), "per-issue token columns render n/a")
     assert.ok(!mdRes.stdout.includes("{{"), "no unresolved template placeholders left")
+
+    const clamped = runFleet([
+      "record-report",
+      fleetVault,
+      "iss-null-1",
+      fVault,
+      "--session-id",
+      "ses_clamped",
+      "--status",
+      "pr_open",
+      "--tokens-in",
+      "-42",
+      "--tokens-out",
+      "-7",
+      "--duration-ms",
+      "-100",
+    ])
+    assert.equal(clamped.tokens_in, 0, "record-report clamps negative tokens_in to 0")
+    assert.equal(clamped.tokens_out, 0, "record-report clamps negative tokens_out to 0")
+    assert.equal(clamped.duration_ms, 0, "record-report clamps negative duration_ms to 0")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

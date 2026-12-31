@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import glob
 import json
 import os
 import sys
@@ -45,20 +44,26 @@ def sum_transcript(path):
     return tokens_in, tokens_out, cache_read, cache_write
 
 
-def find_transcript(agent_id, transcript_path, cwd):
-    if agent_id:
+def find_transcript(agent_id, transcript_path):
+    if agent_id and transcript_path:
         name = f"agent-{agent_id}.jsonl"
-        if transcript_path:
-            base = os.path.dirname(os.path.abspath(transcript_path))
-            for candidate in (os.path.join(base, "subagents", name), os.path.join(base, name)):
-                if os.path.isfile(candidate):
-                    return candidate
-        if cwd:
-            munged = cwd.replace("/", "-").replace(".", "-").replace("_", "-")
-            pattern = os.path.expanduser(f"~/.claude/projects/{munged}/**/{name}")
-            for candidate in glob.glob(pattern, recursive=True):
-                if os.path.isfile(candidate):
-                    return candidate
+        base = os.path.dirname(os.path.abspath(transcript_path))
+        for candidate in (os.path.join(base, "subagents", name), os.path.join(base, name)):
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def resolve_usage(agent_id, transcript_path, usage):
+    if usage.get("input_tokens") is not None:
+        result = fold_usage(usage)
+        if result[0] or result[1]:
+            return result
+    transcript = find_transcript(agent_id, transcript_path)
+    if transcript:
+        result = sum_transcript(transcript)
+        if result[0] or result[1]:
+            return result
     return None
 
 
@@ -75,15 +80,10 @@ def main():
     usage = resp.get("usage")
     if not isinstance(usage, dict):
         usage = {}
-    transcript = find_transcript(resp.get("agentId"), payload.get("transcript_path"), payload.get("cwd"))
-    if transcript:
-        tokens_in, tokens_out, cache_read, cache_write = sum_transcript(transcript)
-    elif usage.get("input_tokens") is not None:
-        tokens_in, tokens_out, cache_read, cache_write = fold_usage(usage)
-    else:
-        tokens_in = tokens_out = cache_read = cache_write = None
-    if tokens_in is None or (tokens_in == 0 and tokens_out == 0):
+    measured = resolve_usage(resp.get("agentId"), payload.get("transcript_path"), usage)
+    if measured is None:
         return 0
+    tokens_in, tokens_out, cache_read, cache_write = measured
     line = f"rbuild subagent usage: tokens_in={tokens_in} tokens_out={tokens_out} cache_read={cache_read} cache_write={cache_write}"
     duration = resp.get("totalDurationMs") or payload.get("duration_ms")
     if duration is not None:

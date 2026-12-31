@@ -26,7 +26,7 @@ Recovery rules:
 1. **Check already-merged `in_progress` tasks BEFORE touching `INBOX` or resetting status**:
    For each `in_progress` task `<task-slug>`:
    - Check `git -C FT merge-base --is-ancestor "rbuild/<slug>/<task-slug>" HEAD` (if branch exists).
-   - If already merged into `FT` AND `<INBOX>/<task-slug>.json` exists: finish recording it via `${CLAUDE_PLUGIN_ROOT}/cypher/record.cypher` instead of re-running it, then remove its worktree/branch and inbox file.
+   - If already merged into `FT` AND `<INBOX>/<task-slug>.json` exists: finish recording it via `${CLAUDE_PLUGIN_ROOT}/cypher/record.cypher` instead of re-running it (pass measured tokens under the `measured` sub-map, e.g. `--param 'verdict={...,"measured":{"tokens_in":N,"tokens_out":N,"cache_read":N,"cache_write":N}}'`), then remove its worktree/branch and inbox file.
    - If already merged into `FT` with NO `<INBOX>/<task-slug>.json`: surface this anomaly to the user (revert merge or supply outputs) rather than silently duplicating commits.
    - Otherwise (not merged): keep its surviving task worktree intact so earlier commits are reused, and reset it to `pending` via `${CLAUDE_PLUGIN_ROOT}/cypher/set-status.cypher` (`--param 'update={"slugs":["..."],"status":"pending"}'`).
 2. Sweep any orphaned `rbuild/<slug>/*` worktrees whose task is already `completed` or `cancelled` (`git worktree remove --force`, `git branch -D`).
