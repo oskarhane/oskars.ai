@@ -1,6 +1,4 @@
 MATCH (b:Batch)
-WITH b,
-     COLLECT { MATCH (b)-[:CONTAINS]->(:Issue)-[:RAN_IN]->(s:Session) RETURN s { .tokens_in, .tokens_out, .cache_read, .cache_write, .duration_ms } } AS sess
 RETURN b.name AS batch,
        b.source AS source,
        b.max_parallel AS max_parallel,
@@ -86,14 +84,5 @@ RETURN b.name AS batch,
            }
          }
        } AS issues,
-       CASE
-         WHEN all(x IN sess WHERE x.tokens_in IS NULL) AND all(x IN sess WHERE x.tokens_out IS NULL) THEN null
-         ELSE reduce(acc = 0, x IN sess | acc + coalesce(x.tokens_in, 0)) + reduce(acc = 0, x IN sess | acc + coalesce(x.tokens_out, 0))
-       END AS total_tokens,
-       CASE WHEN all(x IN sess WHERE x.tokens_in IS NULL) THEN null ELSE reduce(acc = 0, x IN sess | acc + coalesce(x.tokens_in, 0)) END AS total_tokens_in,
-       CASE WHEN all(x IN sess WHERE x.tokens_out IS NULL) THEN null ELSE reduce(acc = 0, x IN sess | acc + coalesce(x.tokens_out, 0)) END AS total_tokens_out,
-       CASE WHEN all(x IN sess WHERE x.cache_read IS NULL) THEN null ELSE reduce(acc = 0, x IN sess | acc + coalesce(x.cache_read, 0)) END AS total_cache_read,
-       CASE WHEN all(x IN sess WHERE x.cache_write IS NULL) THEN null ELSE reduce(acc = 0, x IN sess | acc + coalesce(x.cache_write, 0)) END AS total_cache_write,
-       reduce(acc = 0, x IN sess | acc + coalesce(x.duration_ms, 0)) AS total_duration_ms,
        COUNT { MATCH (:Issue)-[:HAS_TELEMETRY]->(:RunTelemetry) } AS total_telemetry_runs,
        COUNT { MATCH (:Issue)-[:HAS_MESSAGE]->(:BoardMessage) } AS total_messages;

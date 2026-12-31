@@ -14,6 +14,8 @@ from pathlib import Path
 from _measured import (
     TOKEN_FLAG_KEYS,
     TOKEN_METRIC_FIELDS,
+    add_measured,
+    coerce_measured,
     format_duration,
     format_int,
     format_measured,
@@ -298,7 +300,8 @@ def cmd_claim_slots(args):
     batch = rows[0]
     max_parallel = batch["max_parallel"]
     budget = batch.get("budget_tokens")
-    total_tokens = batch.get("total_tokens") or 0
+    sessions = [s for i in batch["issues"] for s in (i.get("sessions") or [])]
+    total_tokens = add_measured(sum_measured(sessions, "tokens_in"), sum_measured(sessions, "tokens_out")) or 0
     if budget is not None and total_tokens >= budget:
         print(json.dumps({"claimed": [], "available_slots": 0, "reason": "budget_exhausted"}))
         return
@@ -1008,11 +1011,7 @@ def cmd_record_report(args):
         model_used = (row.get("model_used") or "unknown").strip() or "unknown"
         harness_used = (row.get("harness_used") or "unknown").strip() or "unknown"
         dur = max(0, int(row.get("duration_ms") or 0))
-        measured = {
-            field: int(row[field])
-            for field in TOKEN_METRIC_FIELDS
-            if row.get(field) is not None
-        }
+        measured = coerce_measured(row)
 
         models.add(model_used)
         harnesses.add(harness_used)
@@ -1072,15 +1071,18 @@ def cmd_record_report(args):
             }
         )
 
-    totals = {}
-    for flag, key in REPORT_FLAG_KEYS:
-        raw = opts[flag] if flag in opts else report.get(key)
-        totals[key] = int(raw) if raw is not None else None
+    raw_totals = {
+        key: opts[flag] if flag in opts else report.get(key)
+        for flag, key in TOKEN_FLAG_KEYS
+    }
+    totals = coerce_measured(raw_totals)
     for field in TOKEN_METRIC_FIELDS:
-        if totals[field] is None:
-            totals[field] = sum_measured([r["measured"] for r in norm_telemetry], field)
-    if totals["duration_ms"] is None:
-        totals["duration_ms"] = run_dur_sum
+        if field not in totals:
+            val = sum_measured([r["measured"] for r in norm_telemetry], field)
+            if val is not None:
+                totals[field] = val
+    raw_dur = opts["--duration-ms"] if "--duration-ms" in opts else report.get("duration_ms")
+    dur_total = max(0, int(raw_dur)) if raw_dur is not None else run_dur_sum
     models_used = sorted(models)
     harnesses_used = sorted(harnesses)
 
@@ -1119,11 +1121,11 @@ def cmd_record_report(args):
             "status": ses_status,
             "started_at": now,
             "completed_at": now,
-            "duration_ms": totals["duration_ms"],
-            "tokens_in": totals["tokens_in"],
-            "tokens_out": totals["tokens_out"],
-            "cache_read": totals["cache_read"],
-            "cache_write": totals["cache_write"],
+            "duration_ms": dur_total,
+            "tokens_in": totals.get("tokens_in"),
+            "tokens_out": totals.get("tokens_out"),
+            "cache_read": totals.get("cache_read"),
+            "cache_write": totals.get("cache_write"),
             "models_used": models_used,
             "harnesses_used": harnesses_used,
             "track": track,
@@ -1203,11 +1205,11 @@ def cmd_record_report(args):
                 "session_id": session_id,
                 "telemetry_recorded": len(norm_telemetry),
                 "messages_recorded": len(norm_messages),
-                "duration_ms": totals["duration_ms"],
-                "tokens_in": totals["tokens_in"],
-                "tokens_out": totals["tokens_out"],
-                "cache_read": totals["cache_read"],
-                "cache_write": totals["cache_write"],
+                "duration_ms": dur_total,
+                "tokens_in": totals.get("tokens_in"),
+                "tokens_out": totals.get("tokens_out"),
+                "cache_read": totals.get("cache_read"),
+                "cache_write": totals.get("cache_write"),
                 "models_used": models_used,
                 "harnesses_used": harnesses_used,
             }
@@ -1301,7 +1303,7 @@ def cmd_summary(args):
             for h in s.get("harnesses_used") or []:
                 harnesses_all.add(h)
         for rt in iss.get("telemetry") or []:
-            all_telemetry.append((iss, rt))
+            all_telemetry.append(rt)
             m = rt.get("model_used") or "unknown"
             h = rt.get("harness_used") or "unknown"
             models_all.add(m)
@@ -1320,15 +1322,14 @@ def cmd_summary(args):
         for m, rts in by_model.items()
     }
 
-    rows = [rt for _, rt in all_telemetry]
-    task_runs_count = sum(1 for rt in rows if rt.get("kind") == "task")
-    audits_count = sum(1 for rt in rows if rt.get("kind") == "audit")
-    total_dur = int(data.get("total_duration_ms") or 0)
-    total_tin = data.get("total_tokens_in")
-    total_tout = data.get("total_tokens_out")
-    total_cread = data.get("total_cache_read")
-    total_cwrite = data.get("total_cache_write")
-    total_toks = data.get("total_tokens")
+    task_runs_count = sum(1 for rt in all_telemetry if rt.get("kind") == "task")
+    audits_count = sum(1 for rt in all_telemetry if rt.get("kind") == "audit")
+    total_dur = sum(int(s.get("duration_ms") or 0) for s in all_sessions)
+    total_tin = sum_measured(all_sessions, "tokens_in")
+    total_tout = sum_measured(all_sessions, "tokens_out")
+    total_cread = sum_measured(all_sessions, "cache_read")
+    total_cwrite = sum_measured(all_sessions, "cache_write")
+    total_toks = add_measured(total_tin, total_tout)
 
     summary_obj = {
         "schema": "rfleet.summary.v1",

@@ -1,11 +1,15 @@
 TOKEN_METRIC_FIELDS = ("tokens_in", "tokens_out", "cache_read", "cache_write")
 
-TOKEN_FLAG_KEYS = (
-    ("--tokens-in", "tokens_in"),
-    ("--tokens-out", "tokens_out"),
-    ("--cache-read", "cache_read"),
-    ("--cache-write", "cache_write"),
-)
+TOKEN_FLAG_KEYS = tuple((f"--{field.replace('_', '-')}", field) for field in TOKEN_METRIC_FIELDS)
+
+
+def coerce_measured(mapping):
+    measured = {}
+    for field in TOKEN_METRIC_FIELDS:
+        value = mapping.get(field)
+        if value is not None:
+            measured[field] = max(0, int(value))
+    return measured
 
 
 def format_int(n):

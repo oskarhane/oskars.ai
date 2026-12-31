@@ -23,6 +23,9 @@ WITH n, wave,
          cache_write: r.cache_write
        }
      } AS runs
+WITH n, wave, state, runs,
+     [f IN ['tokens_in', 'tokens_out', 'cache_read', 'cache_write'] |
+       CASE WHEN all(r IN runs WHERE r[f] IS NULL) THEN null ELSE reduce(acc = 0, r IN runs | acc + coalesce(r[f], 0)) END] AS tk
 RETURN wave,
        n.name AS slug,
        n.title AS title,
@@ -35,9 +38,9 @@ RETURN wave,
        CASE WHEN size(runs) > 0 THEN runs[size(runs) - 1].model_used ELSE null END AS model_used,
        CASE WHEN size(runs) > 0 THEN runs[size(runs) - 1].harness_used ELSE null END AS harness_used,
        reduce(acc = 0, r IN runs | acc + r.duration_ms) AS duration_ms,
-       CASE WHEN all(r IN runs WHERE r.tokens_in IS NULL) THEN null ELSE reduce(acc = 0, r IN runs | acc + coalesce(r.tokens_in, 0)) END AS tokens_in,
-       CASE WHEN all(r IN runs WHERE r.tokens_out IS NULL) THEN null ELSE reduce(acc = 0, r IN runs | acc + coalesce(r.tokens_out, 0)) END AS tokens_out,
-       CASE WHEN all(r IN runs WHERE r.cache_read IS NULL) THEN null ELSE reduce(acc = 0, r IN runs | acc + coalesce(r.cache_read, 0)) END AS cache_read,
-       CASE WHEN all(r IN runs WHERE r.cache_write IS NULL) THEN null ELSE reduce(acc = 0, r IN runs | acc + coalesce(r.cache_write, 0)) END AS cache_write,
+       tk[0] AS tokens_in,
+       tk[1] AS tokens_out,
+       tk[2] AS cache_read,
+       tk[3] AS cache_write,
        runs
 ORDER BY wave, slug;

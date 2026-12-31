@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from _measured import TOKEN_FLAG_KEYS, TOKEN_METRIC_FIELDS, add_measured, format_duration, format_int, format_measured, format_measured_pair, sum_measured
+from _measured import TOKEN_FLAG_KEYS, add_measured, coerce_measured, format_duration, format_measured_pair, sum_measured
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
@@ -183,10 +183,10 @@ def cmd_land_and_record(args):
     feature = Path(wt).resolve().name
     task_branch = f"rbuild/{feature}/{slug}"
     verdict = json.loads(Path(verdict_file).read_text(encoding="utf-8"))
-    for field in TOKEN_METRIC_FIELDS:
-        value = verdict.get(field)
-        if value is not None:
-            verdict[field] = max(0, int(value))
+    if isinstance(verdict.get("measured"), dict):
+        verdict["measured"] = coerce_measured(verdict["measured"])
+    else:
+        verdict["measured"] = coerce_measured(verdict)
     result_file = Path(inbox) / f"{slug}.json"
     has_result = result_file.exists() and result_file.stat().st_size > 0
 
@@ -923,7 +923,7 @@ FAST_FINISH_INT_FLAGS = dict(TOKEN_FLAG_KEYS)
 def cmd_fast_finish(args):
     model = None
     harness = None
-    measured = {}
+    raw_measured = {}
     positional = []
     i = 0
     while i < len(args):
@@ -934,11 +934,12 @@ def cmd_fast_finish(args):
             harness = args[i + 1]
             i += 2
         elif args[i] in FAST_FINISH_INT_FLAGS and i + 1 < len(args):
-            measured[FAST_FINISH_INT_FLAGS[args[i]]] = max(0, int(args[i + 1]))
+            raw_measured[FAST_FINISH_INT_FLAGS[args[i]]] = args[i + 1]
             i += 2
         else:
             positional.append(args[i])
             i += 1
+    measured = coerce_measured(raw_measured)
     if len(positional) < 4:
         raise RuntimeError(
             "usage: orch.py fast-finish <VAULT> <verdict> <duration_ms> <summary...> [--model <m>] [--harness <h>] [--tokens-in <n>] [--tokens-out <n>] [--cache-read <n>] [--cache-write <n>]"
