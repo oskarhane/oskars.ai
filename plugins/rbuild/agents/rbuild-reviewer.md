@@ -12,11 +12,11 @@ Keep `targeted` reviews fast: settle what you can from the deliverable file and 
 One line per task (a `targeted` batch may include up to 4 tasks):
 
 ```text
-rbuild task `<slug>` [tier:<targeted|deep>]. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-reviewer.md.
+rbuild task `<slug>` [tier:<targeted|deep>]. Vault: <VAULT>. WT: <WT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-reviewer.md.
 ```
 
 On OpenCode the `Agent file:` field moves to the front as `Read <path> and follow it.`.
-Derive `<plugin>` (two levels above `/agents/rbuild-reviewer.md`) and `<INBOX>` (`<VAULT>` with `/vault` replaced by `/inbox`).
+Derive `<plugin>` (two levels above `/agents/rbuild-reviewer.md`) and `<INBOX>` (`<WT>/inbox`).
 
 **Do NOT load:** `<plugin>/stages/*`, `<plugin>/reference/*`, other tasks' worktrees/inbox files, or full repo test suites (run narrow task checks only when `tier:deep` or real doubt).
 

@@ -1,18 +1,18 @@
 ---
-description: Removes a rbuild feature's entire local footprint — feature and task git worktrees, local branches, Relate Markdown vault, Code Mode scripts, and inbox — after checking graph state and whether commits genuinely landed, with one explicit confirmation. Local only; never touches remote or user's main checkout.
+description: Removes a rbuild feature's ephemeral local workspace — feature and task git worktrees, local branches, Code Mode scripts, and inbox — while preserving the persistent XDG Relate Markdown vault by default (pass --purge to delete the vault too). Checks graph state and whether commits genuinely landed, with one explicit confirmation. Local only; never touches remote or user's main checkout.
 ---
 
-Remove the local footprint of rbuild feature `$ARGUMENTS` (explicit slug required).
+Remove the local workspace of rbuild feature `$ARGUMENTS` (explicit `<slug>` required; optional `--purge` to also delete the persistent XDG Relate vault).
 
-**CRITICAL: local only, destructive, confirmed once.** Never delete remote branches, never close PRs, never touch the user's main checkout.
+**CRITICAL: local only, destructive, confirmed once.** Never delete remote branches, never close PRs, never touch the user's main checkout. By default, preserve the persistent XDG vault (`VAULT`) so feature history, decisions, telemetry, and message board remain queryable; delete `VAULT` only when `--purge` is explicitly passed.
 
 ## Step 0: Require explicit slug
 
-Never infer the slug. If `$ARGUMENTS` is empty, list directories under `<git-common-dir>/rbuild/` and stop, asking the user to re-invoke with a slug.
+Never infer the slug. Parse `<slug>` (first non-flag token) and `PURGE` (`true` if `--purge` is present). If `<slug>` is empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths` to list available feature slugs (`features`), show them, and stop asking the user to re-invoke with a slug.
 
 ## Step 1: Inventory git & vault state (read-only)
 
-1. Resolve paths: `GC` = `git rev-parse --git-common-dir`, `WT` = `GC/rbuild/<slug>`, `VAULT` = `WT/vault`.
+1. Resolve paths via `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths <slug>` (yielding `GC`, `WT`, `VAULT`, `SCRIPTS`, `INBOX`, `SHARED`) and `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths` (for any active `fleets` batches).
 2. If `VAULT` exists: verify `relate --version` (`>= 1.4.0`), then run in parallel (`--read-only=live --mode jsonl`):
    - `${CLAUDE_PLUGIN_ROOT}/cypher/feature.cypher`
    - `${CLAUDE_PLUGIN_ROOT}/cypher/status.cypher`
@@ -34,7 +34,8 @@ Present the full inventory:
 - `BRANCH` & genuinely landed vs unmerged status (plus any local-only commits that would be lost)
 - `FT` and uncommitted files (if any)
 - Leftover task worktrees & branches
-- `VAULT` (Markdown vault), `SCRIPTS`, `INBOX` under `WT`
+- Ephemeral `WT` (`SCRIPTS`, `INBOX`) to be removed
+- Persistent `VAULT` status: **preserved** at `$VAULT` (default) OR **will be deleted** (`--purge` passed, or legacy in-worktree vault under `WT/vault`)
 - Open/in-progress/failed tasks (warn if a run might still be active)
 
 Ask once for confirmation. If declined, delete nothing and stop.
@@ -46,13 +47,14 @@ Ask once for confirmation. If declined, delete nothing and stop.
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" promote-shared "$VAULT" "$WT/scripts" "$GC" ${FT:+"$FT"}
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.py" archive-feature "$VAULT" "$GC"
    ```
-   If this feature belonged to an active fleet batch under `<GC>/rbuild/_fleet/<batch>/vault`, also ensure `fleet.py record-report "<FLEET_VAULT>" "<ISSUE_NAME>" "$VAULT"` has been run so its per-run telemetry and message board entries live permanently in the fleet vault before deleting `WT`.
-   This captures any late CI-fix durable notes/scripts into `_shared/` and appends one compact decisions + audit + telemetry record into `<GC>/rbuild/_shared/history.jsonl`.
+   If this feature belonged to an active fleet batch (listed in `orch.py paths` → `fleets`), also ensure `fleet.py record-report "<FLEET_VAULT>" "<ISSUE_NAME>" "$VAULT"` has been run so its per-run telemetry and message board entries live permanently in the fleet vault.
+   This captures any late CI-fix durable notes/scripts into `$SHARED` and appends one compact decisions + audit + telemetry record into `$SHARED/history.jsonl`.
 2. Remove leftover task worktrees (`git worktree remove --force`) and delete `rbuild/<slug>/*` branches (`git branch -D`).
 3. Remove `FT` (only if opened by rbuild, never the user's main checkout): `git worktree remove --force FT`.
 4. Delete `BRANCH`: try `git branch -d "$BRANCH"` first; fall back to `git branch -D "$BRANCH"` only if Step 1 confirmed it landed OR the user explicitly confirmed deleting the listed unmerged/local-only commits.
-5. Remove `WT` (`rm -rf WT`), `rmdir GC/rbuild 2>/dev/null || true`, and `git worktree prune`.
+5. Remove ephemeral `WT` (`rm -rf WT`), `rmdir GC/rbuild 2>/dev/null || true`, and `git worktree prune`.
+6. **Only if `PURGE` is true**: remove `VAULT` (`rm -rf "$VAULT"`) and `rmdir "$(dirname "$VAULT")" 2>/dev/null || true`. Otherwise leave `VAULT` untouched.
 
 ## Step 4: Report
 
-Report what was archived/promoted (`_shared/history.jsonl` + any durable notes/scripts), what was removed, and anything kept (e.g. remote branch untouched).
+Report what was archived/promoted (`$SHARED/history.jsonl` + any durable notes/scripts), what was removed, and what was kept (persistent XDG `VAULT` unless `--purge`, remote branch untouched).

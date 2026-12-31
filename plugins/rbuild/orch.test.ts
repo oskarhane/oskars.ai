@@ -1,6 +1,6 @@
 import assert from "node:assert"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -420,8 +420,10 @@ test("orch.py save-fast collapses stages 1-3, rejects verify-gates, oversized JS
 
 test("orch.py fast-start and fast-finish manage isolated worktree, prefix detection, _shared bootstrap, and schema-valid Audit", { skip: !hasRelate }, () => {
   const orchPath = join(root, "scripts", "orch.py")
-  const base = mkdtempSync(join(tmpdir(), "rbuild-fast2-"))
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rbuild-fast2-")))
   const repo = join(base, "repo")
+  const dataDir = join(base, "rbuild-data")
+  const env = { ...process.env, RBUILD_DATA_DIR: dataDir }
   mkdirSync(repo, { recursive: true })
 
   const git = (args: string[], cwd = repo) => {
@@ -434,39 +436,50 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     git(["init", "-b", "main"])
     git(["config", "user.email", "test@example.com"])
     git(["config", "user.name", "Test"])
+    git(["remote", "add", "origin", "git@github.com:OskarHane/Demo-Repo.git"])
     writeFileSync(join(repo, "README.md"), "# demo\n")
     git(["add", "README.md"])
     git(["commit", "-m", "init"])
 
-    const gc = git(["rev-parse", "--git-common-dir"])
-    const sharedDir = join(repo, gc, "rbuild", "_shared")
-    mkdirSync(sharedDir, { recursive: true })
+    const pathsRes = spawnSync("python3", [orchPath, "paths"], { cwd: repo, env, encoding: "utf8" })
+    assert.equal(pathsRes.status, 0, pathsRes.stderr)
+    const repoPaths = JSON.parse(pathsRes.stdout.trim()) as { repo_key: string; shared: string }
+    assert.equal(repoPaths.repo_key, "github.com/oskarhane/demo-repo")
+    mkdirSync(repoPaths.shared, { recursive: true })
     writeFileSync(
-      join(sharedDir, "notes.jsonl"),
+      join(repoPaths.shared, "notes.jsonl"),
       JSON.stringify({ category: "gotcha", scope: "global", text: "Run unit tests with --lib" }) + "\n",
     )
 
     const start1 = spawnSync(
       "python3",
       [orchPath, "fast-start", "lean-fix", "--external-id", "gh:42", "--input", "Fix reduce append"],
-      { cwd: repo, encoding: "utf8" },
+      { cwd: repo, env, encoding: "utf8" },
     )
     assert.equal(start1.status, 0, start1.stderr)
     const s1 = JSON.parse(start1.stdout.trim()) as {
       slug: string
       gc: string
+      repo_key: string
+      data_dir: string
       wt: string
       ft: string
       vault: string
       scripts: string
+      inbox: string
       branch: string
       base: string
       shared_notes: Array<{ text: string }>
     }
     assert.equal(s1.slug, "lean-fix")
+    assert.equal(s1.repo_key, "github.com/oskarhane/demo-repo")
     assert.equal(s1.branch, "feat/lean-fix", "falls back to feat prefix when no prefixed branches exist")
     assert.equal(s1.base, "main")
     assert.ok(existsSync(s1.ft), "isolated worktree created")
+    assert.ok(s1.vault.startsWith(dataDir), "vault stored in persistent XDG data dir, not inside worktree")
+    assert.ok(!s1.vault.startsWith(s1.wt), "vault decoupled from ephemeral WT dir")
+    assert.ok(s1.scripts.startsWith(s1.wt), "scripts stay in ephemeral WT dir")
+    assert.ok(s1.inbox.startsWith(s1.wt), "inbox stays in ephemeral WT dir")
     assert.ok(existsSync(join(s1.vault, "Feature", "lean-fix.md")), "Markdown vault initialized")
     assert.ok(existsSync(join(s1.vault, "Input", "i-1.md")), "optional Input captured")
     assert.equal(s1.shared_notes.length, 1)
@@ -474,6 +487,7 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
 
     const taskWtRes = spawnSync("python3", [orchPath, "worktrees", s1.wt, s1.branch, "task-one"], {
       cwd: repo,
+      env,
       encoding: "utf8",
     })
     assert.equal(taskWtRes.status, 0, `task worktree must not collide with fallback feature branch ref: ${taskWtRes.stderr}`)
@@ -483,16 +497,18 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
 
     const badPrefix = spawnSync("python3", [orchPath, "fast-start", "reserved-pref", "--prefix", "rbuild"], {
       cwd: repo,
+      env,
       encoding: "utf8",
     })
     assert.notEqual(badPrefix.status, 0, "rejects reserved rbuild prefix to prevent ref collision")
 
-    const startAgain = spawnSync("python3", [orchPath, "fast-start", "lean-fix"], { cwd: repo, encoding: "utf8" })
+    const startAgain = spawnSync("python3", [orchPath, "fast-start", "lean-fix"], { cwd: repo, env, encoding: "utf8" })
     assert.equal(startAgain.status, 0, startAgain.stderr)
     assert.equal(JSON.parse(startAgain.stdout.trim()).ft, s1.ft, "idempotent reuse of existing worktree")
 
     const badFinish = spawnSync("python3", [orchPath, "fast-finish", s1.vault, "maybe", "100", "bad"], {
       cwd: repo,
+      env,
       encoding: "utf8",
     })
     assert.notEqual(badFinish.status, 0, "rejects invalid verdict")
@@ -500,7 +516,7 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
     const fin = spawnSync(
       "python3",
       [orchPath, "fast-finish", s1.vault, "pass", "12345", "Verified", "scoped", "tests", "--model", "test-model", "--harness", "opencode"],
-      { cwd: repo, encoding: "utf8" },
+      { cwd: repo, env, encoding: "utf8" },
     )
     assert.equal(fin.status, 0, fin.stderr)
     const fOut = JSON.parse(fin.stdout.trim()) as { audit: string; verdict: string; stage: string }
@@ -519,6 +535,7 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
 
     const sumMdRes = spawnSync("python3", [orchPath, "summary", s1.vault, "--worktree", s1.ft], {
       cwd: repo,
+      env,
       encoding: "utf8",
     })
     assert.equal(sumMdRes.status, 0, sumMdRes.stderr)
@@ -552,12 +569,13 @@ test("orch.py fast-start and fast-finish manage isolated worktree, prefix detect
 
     git(["branch", "dev/one"])
     git(["branch", "dev/two"])
-    const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, encoding: "utf8" })
+    const startDom = spawnSync("python3", [orchPath, "fast-start", "dom-prefix"], { cwd: repo, env, encoding: "utf8" })
     assert.equal(startDom.status, 0, startDom.stderr)
     assert.equal(JSON.parse(startDom.stdout.trim()).branch, "dev/dom-prefix", "picks dominant git branch prefix")
 
     const startExplicit = spawnSync("python3", [orchPath, "fast-start", "custom-pref", "--prefix", "team"], {
       cwd: repo,
+      env,
       encoding: "utf8",
     })
     assert.equal(startExplicit.status, 0, startExplicit.stderr)
@@ -571,6 +589,7 @@ test("orch.py fast-finish records measured tokens and cache, rendered exactly by
   const orchPath = join(root, "scripts", "orch.py")
   const base = mkdtempSync(join(tmpdir(), "rbuild-fastokens-"))
   const repo = join(base, "repo")
+  const env = { ...process.env, RBUILD_DATA_DIR: join(base, "rbuild-data") }
   mkdirSync(repo, { recursive: true })
 
   const git = (args: string[]) => {
@@ -587,7 +606,7 @@ test("orch.py fast-finish records measured tokens and cache, rendered exactly by
     git(["add", "README.md"])
     git(["commit", "-m", "init"])
 
-    const start = spawnSync("python3", [orchPath, "fast-start", "token-measure"], { cwd: repo, encoding: "utf8" })
+    const start = spawnSync("python3", [orchPath, "fast-start", "token-measure"], { cwd: repo, env, encoding: "utf8" })
     assert.equal(start.status, 0, start.stderr)
     const vault = (JSON.parse(start.stdout.trim()) as { vault: string }).vault
 
@@ -613,11 +632,11 @@ test("orch.py fast-finish records measured tokens and cache, rendered exactly by
         "--cache-write",
         "20",
       ],
-      { cwd: repo, encoding: "utf8" },
+      { cwd: repo, env, encoding: "utf8" },
     )
     assert.equal(fin.status, 0, fin.stderr)
 
-    const sumJson = spawnSync("python3", [orchPath, "summary", vault, "--json"], { cwd: repo, encoding: "utf8" })
+    const sumJson = spawnSync("python3", [orchPath, "summary", vault, "--json"], { cwd: repo, env, encoding: "utf8" })
     assert.equal(sumJson.status, 0, sumJson.stderr)
     const parsed = JSON.parse(sumJson.stdout.trim()) as {
       tokens_in: number
@@ -631,7 +650,7 @@ test("orch.py fast-finish records measured tokens and cache, rendered exactly by
       [500, 60, 560, 480, 20],
     )
 
-    const sumMd = spawnSync("python3", [orchPath, "summary", vault], { cwd: repo, encoding: "utf8" })
+    const sumMd = spawnSync("python3", [orchPath, "summary", vault], { cwd: repo, env, encoding: "utf8" })
     assert.equal(sumMd.status, 0, sumMd.stderr)
     assert.ok(sumMd.stdout.includes("560 (500 in / 60 out)"), "measured tokens render exactly")
     assert.ok(sumMd.stdout.includes("500 (480 read / 20 write)"), "measured cache breakdown renders exactly")
@@ -640,13 +659,98 @@ test("orch.py fast-finish records measured tokens and cache, rendered exactly by
     const neg = spawnSync(
       "python3",
       [orchPath, "fast-finish", vault, "pass", "-10", "Clamped", "--tokens-in", "-5", "--tokens-out", "-3"],
-      { cwd: repo, encoding: "utf8" },
+      { cwd: repo, env, encoding: "utf8" },
     )
     assert.equal(neg.status, 0, neg.stderr)
     const sumAfter = JSON.parse(
-      spawnSync("python3", [orchPath, "summary", vault, "--json"], { cwd: repo, encoding: "utf8" }).stdout.trim(),
+      spawnSync("python3", [orchPath, "summary", vault, "--json"], { cwd: repo, env, encoding: "utf8" }).stdout.trim(),
     ) as { tokens_in: number; tokens_out: number }
     assert.deepEqual([sumAfter.tokens_in, sumAfter.tokens_out], [500, 60], "negative fast-finish flags clamp to 0")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("orch.py paths resolves XDG vaults by normalized remote across clones, local fallback, legacy fallback, and survives worktree deletion", { skip: !hasRelate }, () => {
+  const orchPath = join(root, "scripts", "orch.py")
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rbuild-xdg-")))
+  const cloneA = join(base, "clone-a")
+  const cloneB = join(base, "clone-b")
+  const localOnly = join(base, "local-only")
+  const xdgHome = join(base, "xdg-share")
+  mkdirSync(cloneA, { recursive: true })
+  mkdirSync(cloneB, { recursive: true })
+  mkdirSync(localOnly, { recursive: true })
+
+  const envXdg: NodeJS.ProcessEnv = { ...process.env, XDG_DATA_HOME: xdgHome }
+  delete envXdg.RBUILD_DATA_DIR
+
+  const initRepo = (dir: string, remoteUrl?: string) => {
+    const git = (args: string[]) => {
+      const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" })
+      assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`)
+      return r.stdout.trim()
+    }
+    git(["init", "-b", "main"])
+    git(["config", "user.email", "test@example.com"])
+    git(["config", "user.name", "Test"])
+    if (remoteUrl) git(["remote", "add", "origin", remoteUrl])
+    writeFileSync(join(dir, "README.md"), "# demo\n")
+    git(["add", "README.md"])
+    git(["commit", "-m", "init"])
+  }
+
+  try {
+    initRepo(cloneA, "git@github.com:OskarHane/Oskars.AI.git")
+    initRepo(cloneB, "https://github.com/oskarhane/oskars.ai.git")
+    initRepo(localOnly)
+
+    const startA = spawnSync("python3", [orchPath, "fast-start", "persist-me"], { cwd: cloneA, env: envXdg, encoding: "utf8" })
+    assert.equal(startA.status, 0, startA.stderr)
+    const aOut = JSON.parse(startA.stdout.trim()) as { vault: string; wt: string; ft: string; repo_key: string }
+    assert.equal(aOut.repo_key, "github.com/oskarhane/oskars.ai")
+    assert.equal(aOut.vault, join(xdgHome, "rbuild", "github.com", "oskarhane", "oskars.ai", "features", "persist-me", "vault"))
+
+    // Simulate cleanup removing the worktree and even deleting cloneA entirely
+    spawnSync("git", ["worktree", "remove", "--force", aOut.ft], { cwd: cloneA, encoding: "utf8" })
+    rmSync(aOut.wt, { recursive: true, force: true })
+    assert.ok(!existsSync(aOut.wt), "ephemeral WT deleted")
+    assert.ok(existsSync(aOut.vault), "persistent XDG vault survives worktree cleanup")
+
+    // Second clone with HTTPS remote resolves the exact same persistent vault
+    const pathsB = JSON.parse(
+      spawnSync("python3", [orchPath, "paths", "persist-me"], { cwd: cloneB, env: envXdg, encoding: "utf8" }).stdout.trim(),
+    ) as { repo_key: string; vault: string; vault_exists: boolean; wt_exists: boolean }
+    assert.equal(pathsB.repo_key, "github.com/oskarhane/oskars.ai")
+    assert.equal(pathsB.vault, aOut.vault)
+    assert.equal(pathsB.vault_exists, true)
+    assert.equal(pathsB.wt_exists, false)
+
+    // Summary still works cleanly when worktree no longer exists
+    const sumAfterCleanup = spawnSync("python3", [orchPath, "summary", aOut.vault, "--json"], {
+      cwd: cloneB,
+      env: envXdg,
+      encoding: "utf8",
+    })
+    assert.equal(sumAfterCleanup.status, 0, sumAfterCleanup.stderr)
+    const sumObj = JSON.parse(sumAfterCleanup.stdout.trim()) as { slug: string; worktree: string }
+    assert.equal(sumObj.slug, "persist-me")
+    assert.equal(sumObj.worktree, "none")
+
+    // Local repo without remote gets deterministic _local/<dir>-<hash8> key
+    const localPaths = JSON.parse(
+      spawnSync("python3", [orchPath, "paths"], { cwd: localOnly, env: envXdg, encoding: "utf8" }).stdout.trim(),
+    ) as { repo_key: string; gc: string }
+    assert.match(localPaths.repo_key, /^_local\/local-only-[0-9a-f]{8}$/)
+
+    // Legacy in-repo vault under <gc>/rbuild/<slug>/vault is still discovered and resolved
+    const legacyVault = join(localPaths.gc, "rbuild", "old-legacy", "vault")
+    mkdirSync(legacyVault, { recursive: true })
+    const legacyRes = JSON.parse(
+      spawnSync("python3", [orchPath, "paths", "old-legacy"], { cwd: localOnly, env: envXdg, encoding: "utf8" }).stdout.trim(),
+    ) as { vault: string; vault_exists: boolean }
+    assert.equal(legacyRes.vault, legacyVault)
+    assert.equal(legacyRes.vault_exists, true)
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

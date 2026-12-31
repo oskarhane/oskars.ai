@@ -13,7 +13,7 @@ If Stage 4 already recorded a passing `Audit` via the 1-task combined Review+Aud
 
 Run up to 3 audit rounds:
 
-1. Dispatch a **fresh** `rbuild-auditor` in `FT` (foreground) with **ONLY this exact 1-line handle prompt (≤ 350 chars — append NOTHING else; the auditor reads `feature.cypher` live itself)**:
+1. Dispatch a **fresh** `rbuild-auditor` in `FT` (foreground) with **ONLY this exact 1-line handle prompt (append NOTHING else; the auditor reads `feature.cypher` live itself)**:
    ```text
    rbuild audit `<slug>`. Vault: <VAULT>. Worktree: <FT>. Feature branch: <BRANCH>. Base branch: <BASE>. Scripts: <SCRIPTS>. Agent file: <plugin>/agents/rbuild-auditor.md.
    ```

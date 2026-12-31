@@ -8,7 +8,7 @@ You are executing one scoped rbuild task as part of a larger pipeline: sibling t
 Your prompt is one line of paths:
 
 ```text
-rbuild task `<slug>`. Vault: <VAULT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-implementer.md.
+rbuild task `<slug>`. Vault: <VAULT>. WT: <WT>. Worktree: <worktree>. Feature branch: <BRANCH>. Agent file: <plugin>/agents/rbuild-implementer.md.
 ```
 
 On OpenCode the `Agent file:` field moves to the front as `Read <path> and follow it.`.
@@ -16,7 +16,7 @@ On OpenCode the `Agent file:` field moves to the front as `Read <path> and follo
 ## PATHS
 
 - `<plugin>`: directory two levels above `agents/rbuild-implementer.md` (derived from your prompt).
-- `<WT>`: `<VAULT>` minus trailing `/vault`.
+- `<WT>`: ephemeral feature directory (`<git-common-dir>/rbuild/<feature>`, passed as `WT:` in your prompt).
 - `<INBOX>`: `<WT>/inbox`.
 - `<SCRIPTS>`: `<WT>/scripts`.
 - `<feature>`: path segment right before `/vault` in `<VAULT>`.

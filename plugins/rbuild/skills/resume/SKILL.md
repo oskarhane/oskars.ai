@@ -8,9 +8,8 @@ Resume the rbuild feature `$ARGUMENTS` (feature slug).
 
 ## Step 0: Resolve vault & worktree
 
-- `GC` = `git rev-parse --git-common-dir` (absolute path).
-- If `$ARGUMENTS` is empty and exactly one directory exists under `<GC>/rbuild/`, use it; else list existing slugs and ask.
-- `WT` = `GC/rbuild/<slug>`, `VAULT` = `WT/vault`, `SCRIPTS` = `WT/scripts`, `INBOX` = `WT/inbox`.
+- If `$ARGUMENTS` is empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths`: if exactly one feature has `vault_exists: true`, use its slug; else list existing slugs and ask.
+- Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch.py" paths <slug>` to resolve `GC` (`gc`), `WT` (`wt`), `VAULT` (`vault` — persistent XDG vault with legacy `<GC>/rbuild/<slug>/vault` fallback), `SCRIPTS` (`scripts`), and `INBOX` (`inbox`).
 - Verify `relate --version` (`>= 1.4.0`) and that `VAULT` exists.
 - Read `${CLAUDE_PLUGIN_ROOT}/cypher/feature.cypher` (`--read-only=live --mode jsonl`) to get `branch`, `base_branch`, `stage`, `status`, `pr_number`, and `ci_status`.
 - Resolve `FT` (feature worktree) from `branch` via `git worktree list --porcelain` (re-attach `git worktree add WT/tree <branch>` if unchecked-out). Never touch the main checkout.

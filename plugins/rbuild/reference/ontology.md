@@ -4,16 +4,25 @@ This document is normative. Where a skill or agent file disagrees with it, this 
 
 ## Vault Storage
 
-One local Relate Markdown vault per feature at `<git-common-dir>/rbuild/<slug>/vault/`:
+Persistent Relate Markdown vaults and `_shared/` state live under the XDG data directory (`${RBUILD_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/rbuild}/<repo>/`), keyed by the normalized git remote (e.g. `github.com/org/repo`, or `_local/<dir>-<hash8>` when no remote is configured), so databases survive worktree cleanup and repo clone deletion. Ephemeral git worktrees, scripts, and hand-off files remain under `<git-common-dir>/rbuild/`:
 
 ```text
+${RBUILD_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/rbuild}/<repo>/
+  features/<slug>/vault/   Persistent per-feature Relate Markdown vault (--snapshot-format markdown)
+  fleets/<batch>/vault/    Persistent per-fleet Relate Markdown vault
+  _shared/                 Durable repo scripts, gotcha notes, and history.jsonl
+
 <git-common-dir>/rbuild/<slug>/
-  vault/          Relate directory store initialized with --snapshot-format markdown
   scripts/        Code Mode executable scripts created by agents
   inbox/          Per-task atomic hand-off JSON files (<task-slug>.json)
   tree/           Feature git worktree (default placement; harness convention overrides)
   <task-slug>/    Temporary per-task git worktree during Stage 4 execution
+
+<git-common-dir>/rbuild/_fleet/<batch>/
+  runs/           Ephemeral fleet run logs, prompts, and manifests
 ```
+
+Use `orch.py paths [<slug>]` or `fleet.py paths [<batch>]` to resolve canonical paths (including automatic read fallback to legacy `<git-common-dir>/rbuild/<slug>/vault` and `<git-common-dir>/rbuild/_fleet/<batch>/vault` vaults).
 
 Vault initialization reads the canonical `--markdown-body-properties` string from `<plugin>/cypher/body-properties.txt`:
 
@@ -202,9 +211,9 @@ Immutable record per attempt of a `Task` (telemetry owned canonically by the orc
 - `answer` (string, optional)
 - `at` (string, UTC ISO-8601)
 
-### Fleet Vault Ontology (`<git-common-dir>/rbuild/_fleet/<batch>/vault`)
+### Fleet Vault Ontology (`${RBUILD_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/rbuild}/<repo>/fleets/<batch>/vault`)
 - `Batch`: `name`, `source`, `max_parallel`, `limit`, `budget_tokens` (optional), `status` (`active | paused | done`), `created_at`, `completed_at`.
-- `Issue`: `name`, `external_id`, `tracker` (`linear | github | custom`), `title`, `url`, `priority`, `predicted_paths`, `feature_slug`, `branch`, `base_branch`, `stacked_on`, `status` (`queued | claimed | running | waiting_human | pr_open | done | failed | skipped`), `pr_url`, `pr_number`, `skip_reason`, `at`.
+- `Issue`: `name`, `external_id`, `tracker` (`linear | github | custom`), `title`, `url`, `priority`, `predicted_paths`, `feature_slug`, `feature_vault` (resolved persistent feature vault path), `branch`, `base_branch`, `stacked_on`, `status` (`queued | claimed | running | waiting_human | pr_open | done | failed | skipped`), `pr_url`, `pr_number`, `skip_reason`, `at`.
 - `Session`: `name`, `backend` (`openchamber | cli`), `status` (`running | parked | done | failed`), `started_at`, `completed_at`, `duration_ms`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `models_used`, `harnesses_used`, `track`, `task_runs_count`, `audits_count`.
 - `RunTelemetry`: `name` (`<issue>--<kind>-<subject>-<round>`), `issue_name`, `feature_slug`, `kind` (`task | audit`), `subject`, `type`, `round`, `verdict` (`pass | fail`), `review_tier_used`, `model_used`, `harness_used`, `duration_ms`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`. Persists every rbuild `TaskRun` and `Audit` in the fleet DB so timing, token spend, and model breakdown survive per-feature worktree deletion.
 - `BoardMessage`: `name` (`<issue>--<original_id>`), `issue_name`, `feature_slug`, `original_id`, `category` (`gotcha | workaround | conflict | cache | script`), `scope`, `author_task`, `durable`, `resolved`, `resolved_by`, `text` (body property), `at`. Archives every rbuild agent message board entry into the fleet DB.

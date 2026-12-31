@@ -23,6 +23,18 @@ from _measured import (
     prefer_measured,
     sum_measured,
 )
+from _paths import (
+    fleet_wt_dir,
+    list_feature_vaults,
+    list_fleet_vaults,
+    repo_data_dir,
+    repo_key,
+    resolve_feature_vault,
+    resolve_fleet_vault,
+    resolve_git_common_dir,
+    resolve_shared_dir_for_read,
+    shared_dir,
+)
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CYPHER_DIR = PLUGIN_ROOT / "cypher"
@@ -87,16 +99,8 @@ def run_relate(vault, sql, read_only=False, params=None, extra_args=None):
 
 
 def read_existing_features(gc):
-    base = Path(gc) / "rbuild"
     by_ext = {}
-    if not base.exists():
-        return by_ext
-    for entry in base.iterdir():
-        if not entry.is_dir() or entry.name.startswith("_"):
-            continue
-        vault = entry / "vault"
-        if not vault.exists():
-            continue
+    for _, vault in list_feature_vaults(gc):
         rc, _, _, rows = run_relate(
             vault,
             "MATCH (f:Feature) RETURN f.name AS slug, f.external_id AS external_id, f.status AS status, f.branch AS branch, f.pr_url AS pr_url;",
@@ -105,8 +109,65 @@ def read_existing_features(gc):
         if rc == 0 and rows:
             ext = rows[0].get("external_id")
             if ext:
-                by_ext[ext] = rows[0]
+                row = dict(rows[0])
+                row["vault"] = str(vault)
+                by_ext[ext] = row
     return by_ext
+
+
+def cmd_paths(args):
+    positional = []
+    gc_arg = None
+    i = 0
+    while i < len(args):
+        if args[i] == "--gc" and i + 1 < len(args):
+            gc_arg = args[i + 1]
+            i += 2
+        else:
+            positional.append(args[i])
+            i += 1
+    gc = resolve_git_common_dir(gc_arg)
+    rkey = repo_key(gc)
+    ddir = repo_data_dir(gc)
+    sdir = shared_dir(gc)
+
+    if positional:
+        batch = positional[0].strip()
+        if not re.match(r"^[a-z0-9][a-z0-9._-]*$", batch):
+            raise RuntimeError(f"invalid batch slug: {batch!r}")
+        fvault = resolve_fleet_vault(gc, batch)
+        fdir = fleet_wt_dir(gc, batch)
+        print(
+            json.dumps(
+                {
+                    "batch": batch,
+                    "gc": str(gc),
+                    "repo_key": rkey,
+                    "data_dir": str(ddir),
+                    "shared": str(sdir),
+                    "fleet_dir": str(fdir),
+                    "fleet_vault": str(fvault),
+                    "fleet_vault_exists": fvault.exists(),
+                }
+            )
+        )
+        return
+
+    fleets = [
+        {"batch": batch, "vault": str(fvault), "dir": str(fleet_wt_dir(gc, batch))}
+        for batch, fvault in list_fleet_vaults(gc)
+    ]
+    print(
+        json.dumps(
+            {
+                "gc": str(gc),
+                "repo_key": rkey,
+                "data_dir": str(ddir),
+                "shared": str(sdir),
+                "fleets": fleets,
+            }
+        )
+    )
 
 
 def cmd_init(args):
@@ -187,9 +248,11 @@ def cmd_ingest(args):
             status = "skipped"
             skip_reason = f"already tracked in feature vault {prior['slug']} ({prior['status']})"
             skipped.append({"external_id": ext, "reason": skip_reason})
+            fvault_str = prior.get("vault") or str(resolve_feature_vault(gc, fslug))
         else:
             status = "queued"
             skip_reason = None
+            fvault_str = item.get("feature_vault") or str(resolve_feature_vault(gc, fslug))
 
         to_create.append(
             {
@@ -201,6 +264,7 @@ def cmd_ingest(args):
                 "priority": priority,
                 "predicted_paths": paths,
                 "feature_slug": fslug,
+                "feature_vault": fvault_str,
                 "status": status,
                 "skip_reason": skip_reason,
                 "depends_on": item.get("depends_on") or [],
@@ -248,6 +312,7 @@ def cmd_ingest(args):
         priority: x.priority,
         predicted_paths: x.predicted_paths,
         feature_slug: x.feature_slug,
+        feature_vault: x.feature_vault,
         status: x.status,
         at: x.at
       })
@@ -345,6 +410,7 @@ def cmd_claim_slots(args):
                 "tracker": issue["tracker"],
                 "title": issue["title"],
                 "feature_slug": issue["feature_slug"],
+                "feature_vault": issue.get("feature_vault"),
                 "base_branch": base_branch,
                 "stacked_on": stacked_on,
             }
@@ -360,7 +426,7 @@ def cmd_claim_slots(args):
     MATCH (i:Issue {name: c.name, status: 'queued'})
     SET i.status = 'claimed', i.base_branch = c.base_branch
     FOREACH (_ IN CASE WHEN c.stacked_on IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.stacked_on = c.stacked_on)
-    RETURN i.name AS name, i.external_id AS external_id, i.feature_slug AS feature_slug, i.base_branch AS base_branch, i.stacked_on AS stacked_on;
+    RETURN i.name AS name, i.external_id AS external_id, i.feature_slug AS feature_slug, i.feature_vault AS feature_vault, i.base_branch AS base_branch, i.stacked_on AS stacked_on;
     """
     rc, _, err, claimed_rows = run_relate(vault, claim_sql, params={"claims": chosen})
     if rc != 0:
@@ -386,6 +452,7 @@ def cmd_update_issue(args):
     FOREACH (_ IN CASE WHEN p.branch IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.branch = p.branch)
     FOREACH (_ IN CASE WHEN p.base_branch IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.base_branch = p.base_branch)
     FOREACH (_ IN CASE WHEN p.feature_slug IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.feature_slug = p.feature_slug)
+    FOREACH (_ IN CASE WHEN p.feature_vault IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.feature_vault = p.feature_vault)
     FOREACH (_ IN CASE WHEN p.pr_url IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.pr_url = p.pr_url)
     FOREACH (_ IN CASE WHEN p.pr_number IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET i.pr_number = p.pr_number)
     FOREACH (_ IN CASE WHEN p.skip_reason IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.skip_reason = p.skip_reason)
@@ -404,7 +471,7 @@ def cmd_update_issue(args):
       FOREACH (_ IN CASE WHEN s.audits_count IS :: INTEGER NOT NULL THEN [1] ELSE [] END | SET ses.audits_count = s.audits_count)
       MERGE (i)-[:RAN_IN]->(ses)
     )
-    RETURN i.name AS name, i.status AS status, i.branch AS branch, i.pr_url AS pr_url, i.pr_number AS pr_number;
+    RETURN i.name AS name, i.status AS status, i.branch AS branch, i.feature_vault AS feature_vault, i.pr_url AS pr_url, i.pr_number AS pr_number;
     """
     rc, _, err, rows = run_relate(vault, update_sql, params={"p": patch})
     if rc != 0 or not rows:
@@ -427,10 +494,11 @@ def cmd_collect_questions(args):
         if issue["status"] != "waiting_human":
             continue
         fslug = issue.get("feature_slug")
-        if not fslug:
-            continue
-        fvault = gc / "rbuild" / fslug / "vault"
-        if not fvault.exists():
+        fvault_prop = issue.get("feature_vault")
+        fvault = Path(fvault_prop) if fvault_prop else None
+        if (not fvault or not fvault.exists()) and fslug:
+            fvault = resolve_feature_vault(gc, fslug)
+        if not fvault or not fvault.exists():
             continue
         frc, _, _, frows = run_relate(fvault, feature_sql, read_only=True)
         if frc != 0 or not frows:
@@ -446,6 +514,7 @@ def cmd_collect_questions(args):
                 "external_id": issue["external_id"],
                 "title": issue["title"],
                 "feature_slug": fslug,
+                "feature_vault": str(fvault),
                 "session_id": latest_ses,
                 "questions": open_qs,
             }
@@ -467,13 +536,16 @@ def cmd_apply_answers(args):
     for entry in entries:
         issue_name = entry["issue"]
         fslug = entry["feature_slug"]
-        fvault = gc / "rbuild" / fslug / "vault"
+        issue_info = by_name.get(issue_name)
+        fvault_hint = entry.get("feature_vault") or (issue_info.get("feature_vault") if issue_info else None)
+        fvault = Path(fvault_hint) if fvault_hint else None
+        if not fvault or not fvault.exists():
+            fvault = resolve_feature_vault(gc, fslug)
         rc, _, err, rows = run_relate(fvault, answer_sql, params={"answers": entry["answers"]})
         if rc != 0 or not rows:
             raise RuntimeError(f"answer-questions failed for {fslug}: {err}")
         row = rows[0]
         session_id = None
-        issue_info = by_name.get(issue_name)
         if issue_info and issue_info.get("sessions"):
             session_id = issue_info["sessions"][-1]["id"]
         if row.get("remaining_open") == 0:
@@ -519,7 +591,7 @@ def cmd_promote_shared(args):
         raise RuntimeError("usage: fleet.py promote-shared [--include-all] <FEATURE_VAULT> <SCRIPTS_DIR> <GC> [REPO_ROOT]")
     fvault, scripts_dir, gc = Path(positional[0]), Path(positional[1]), Path(positional[2])
     repo_root = Path(positional[3]) if len(positional) > 3 else None
-    shared_root = gc / "rbuild" / "_shared"
+    shared_root = shared_dir(gc)
     shared_scripts = shared_root / "scripts"
     shared_scripts.mkdir(parents=True, exist_ok=True)
     notes_file = shared_root / "notes.jsonl"
@@ -642,7 +714,7 @@ def cmd_bootstrap_shared(args):
     if len(positional) < 2:
         raise RuntimeError("usage: fleet.py bootstrap-shared <WT> <GC> [--paths p1,p2] [--max-notes 5]")
     wt, gc = Path(positional[0]), Path(positional[1])
-    shared_root = gc / "rbuild" / "_shared"
+    shared_root = resolve_shared_dir_for_read(gc)
     shared_scripts = shared_root / "scripts"
     target_scripts = wt / "scripts"
     target_scripts.mkdir(parents=True, exist_ok=True)
@@ -703,7 +775,7 @@ def cmd_distill_candidates(args):
         raise RuntimeError("usage: fleet.py distill-candidates <GC> [REPO_ROOT]")
     gc = Path(args[0])
     repo_root = Path(args[1]) if len(args) > 1 else None
-    shared_root = gc / "rbuild" / "_shared"
+    shared_root = resolve_shared_dir_for_read(gc)
     notes_file = shared_root / "notes.jsonl"
     scripts_index_file = shared_root / "scripts.json"
     shared_scripts_dir = shared_root / "scripts"
@@ -745,21 +817,14 @@ def cmd_distill_candidates(args):
     repo_gotchas.sort(key=lambda x: (-int(x.get("uses", 1)), x.get("scope", ""), x.get("text", "")))
 
     completed = []
-    base = gc / "rbuild"
-    if base.exists():
-        for entry in sorted(base.iterdir()):
-            if not entry.is_dir() or entry.name.startswith("_"):
-                continue
-            fvault = entry / "vault"
-            if not fvault.exists():
-                continue
-            rc, _, _, rows = run_relate(
-                fvault,
-                "MATCH (f:Feature) RETURN f.name AS slug, f.status AS status, f.pr_url AS pr_url;",
-                read_only=True,
-            )
-            if rc == 0 and rows and rows[0].get("status") in ("done", "active"):
-                completed.append(rows[0])
+    for _, fvault in list_feature_vaults(gc):
+        rc, _, _, rows = run_relate(
+            fvault,
+            "MATCH (f:Feature) RETURN f.name AS slug, f.status AS status, f.pr_url AS pr_url;",
+            read_only=True,
+        )
+        if rc == 0 and rows and rows[0].get("status") in ("done", "active"):
+            completed.append(rows[0])
 
     print(
         json.dumps(
@@ -834,7 +899,7 @@ def cmd_archive_feature(args):
         },
     }
 
-    shared_root = gc / "rbuild" / "_shared"
+    shared_root = shared_dir(gc)
     shared_root.mkdir(parents=True, exist_ok=True)
     history_file = shared_root / "history.jsonl"
     existing = []
@@ -913,6 +978,7 @@ def cmd_record_report(args):
     opts = {}
     i = 0
     flag_keys = {
+        "--gc",
         "--report-json",
         "--session-id",
         "--backend",
@@ -933,13 +999,29 @@ def cmd_record_report(args):
             i += 1
     if len(positional) < 3:
         raise RuntimeError(
-            "usage: fleet.py record-report <FLEET_VAULT> <ISSUE_NAME> <FEATURE_VAULT|-> [--report-json <file>] [--session-id <id>] [--status <pr_open|done|failed>] ..."
+            "usage: fleet.py record-report <FLEET_VAULT> <ISSUE_NAME> <FEATURE_VAULT|auto|-> [--gc <GC>] [--report-json <file>] [--session-id <id>] [--status <pr_open|done|failed>] ..."
         )
 
     fleet_vault = Path(positional[0])
     issue_name = positional[1]
     feature_vault_arg = positional[2]
-    fvault = None if feature_vault_arg == "-" else Path(feature_vault_arg)
+    if feature_vault_arg == "-":
+        fvault = None
+    elif feature_vault_arg == "auto":
+        _, _, _, irows = run_relate(
+            fleet_vault,
+            "MATCH (i:Issue {name: $name}) RETURN i.feature_vault AS feature_vault, i.feature_slug AS feature_slug;",
+            read_only=True,
+            params={"name": issue_name},
+        )
+        irow = irows[0] if irows else {}
+        stored_fv = irow.get("feature_vault")
+        stored_slug = irow.get("feature_slug")
+        fvault = Path(stored_fv) if stored_fv else None
+        if (not fvault or not fvault.exists()) and "--gc" in opts and stored_slug:
+            fvault = resolve_feature_vault(opts["--gc"], stored_slug)
+    else:
+        fvault = Path(feature_vault_arg)
 
     report = json.loads(Path(opts["--report-json"]).read_text(encoding="utf-8")) if "--report-json" in opts else {}
 
@@ -1107,10 +1189,12 @@ def cmd_record_report(args):
             session_id = f"{issue_name}-session"
 
     ses_status = "failed" if status == "failed" else "done"
+    feature_vault_str = str(fvault.resolve()) if fvault is not None else (report.get("feature_vault") or None)
     payload = {
         "issue_name": issue_name,
         "status": status,
         "feature_slug": feature_slug,
+        "feature_vault": feature_vault_str,
         "branch": branch,
         "base_branch": base_branch,
         "pr_url": pr_url,
@@ -1140,6 +1224,7 @@ def cmd_record_report(args):
     WITH $p AS p
     MATCH (i:Issue {name: p.issue_name})
     SET i.status = p.status, i.feature_slug = p.feature_slug
+    FOREACH (_ IN CASE WHEN p.feature_vault IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.feature_vault = p.feature_vault)
     FOREACH (_ IN CASE WHEN p.branch IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.branch = p.branch)
     FOREACH (_ IN CASE WHEN p.base_branch IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.base_branch = p.base_branch)
     FOREACH (_ IN CASE WHEN p.pr_url IS :: STRING NOT NULL THEN [1] ELSE [] END | SET i.pr_url = p.pr_url)
@@ -1201,6 +1286,7 @@ def cmd_record_report(args):
             {
                 "issue": issue_name,
                 "feature_slug": feature_slug,
+                "feature_vault": feature_vault_str,
                 "status": status,
                 "session_id": session_id,
                 "telemetry_recorded": len(norm_telemetry),
@@ -1334,6 +1420,7 @@ def cmd_summary(args):
     summary_obj = {
         "schema": "rfleet.summary.v1",
         "batch": data.get("batch"),
+        "fleet_vault": str(vault.resolve()),
         "source": data.get("source"),
         "status": data.get("status"),
         "started_at": data.get("created_at"),
@@ -1360,6 +1447,7 @@ def cmd_summary(args):
                 "external_id": iss["external_id"],
                 "status": iss["status"],
                 "feature_slug": iss.get("feature_slug"),
+                "feature_vault": iss.get("feature_vault"),
                 "branch": iss.get("branch"),
                 "base_branch": iss.get("base_branch"),
                 "stacked_on": iss.get("stacked_on"),
@@ -1449,7 +1537,7 @@ def cmd_summary(args):
         next_steps.append(f"- Review and merge {len(pr_issues)} draft PR(s) listed above.")
     has_shared = False
     if gc:
-        shared_root = gc / "rbuild" / "_shared"
+        shared_root = resolve_shared_dir_for_read(gc)
         has_shared = (shared_root / "notes.jsonl").exists() or (shared_root / "scripts.json").exists()
     elif any(bm.get("durable") for _, bm in all_messages):
         has_shared = True
@@ -1457,7 +1545,9 @@ def cmd_summary(args):
         next_steps.append("- Run `/rbuild:distill` to curate durable scripts and repo gotchas into a maintenance draft PR.")
     cleanup_slugs = [iss["feature_slug"] for iss in issues if iss.get("feature_slug") and iss.get("status") in ("pr_open", "done")]
     if cleanup_slugs:
-        next_steps.append(f"- Clean up merged worktrees later via `/rbuild:cleanup <slug>` ({', '.join(f'`{s}`' for s in cleanup_slugs)}).")
+        next_steps.append(
+            f"- Clean up merged worktrees later via `/rbuild:cleanup <slug>` ({', '.join(f'`{s}`' for s in cleanup_slugs)}; vaults are preserved unless `--purge` is passed)."
+        )
     if not next_steps:
         next_steps.append("- No follow-up actions required.")
     next_steps_section = "\n".join(next_steps)
@@ -1498,10 +1588,11 @@ def cmd_summary(args):
 def main():
     if len(sys.argv) < 2:
         raise RuntimeError(
-            "usage: fleet.py <init|ingest|claim-slots|update-issue|record-report|summary|collect-questions|apply-answers|promote-shared|bootstrap-shared|distill-candidates|archive-feature|spawn-cli> ..."
+            "usage: fleet.py <paths|init|ingest|claim-slots|update-issue|record-report|summary|collect-questions|apply-answers|promote-shared|bootstrap-shared|distill-candidates|archive-feature|spawn-cli> ..."
         )
     cmd, rest = sys.argv[1], sys.argv[2:]
     dispatch = {
+        "paths": cmd_paths,
         "init": cmd_init,
         "ingest": cmd_ingest,
         "claim-slots": cmd_claim_slots,

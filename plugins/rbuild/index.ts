@@ -56,9 +56,9 @@ You are running under OpenCode, not Claude Code. Apply these mappings to the ins
   - \`rbuild-implementer\`: \`${join(root, "agents", "rbuild-implementer.md")}\`
   - \`rbuild-reviewer\`: \`${join(root, "agents", "rbuild-reviewer.md")}\`
   - \`rbuild-auditor\`: \`${join(root, "agents", "rbuild-auditor.md")}\`
-  Never paste agent file contents, design prose, acceptance criteria, or file diffs into subagent prompts — send ONLY the exact 1-line dispatch handle (<= 350 chars); each subagent reads its agent file and vault brief directly.
+  Never paste agent file contents, design prose, acceptance criteria, or file diffs into subagent prompts — send ONLY the exact 1-line dispatch handle; each subagent reads its agent file and vault brief directly.
 - \`$ARGUMENTS\` refers to the arguments this skill was invoked with.
-- Worktrees: always work in an isolated git worktree; follow the harness worktree convention if one is configured, while keeping \`vault/\`, \`scripts/\`, and \`inbox/\` under \`<git-common-dir>/rbuild/<slug>/\`.
+- Worktrees & vaults: always work in an isolated git worktree; follow the harness worktree convention if one is configured. Persistent \`vault/\` stores live under \`\${RBUILD_DATA_DIR:-\${XDG_DATA_HOME:-~/.local/share}/rbuild}/<repo>/features/<slug>/vault/\` (resolved via \`orch.py paths <slug>\`), while ephemeral \`scripts/\`, \`inbox/\`, and worktrees live under \`<git-common-dir>/rbuild/<slug>/\`.
 - Stage 6 CI watching under OpenChamber: prefer native \`tools.openchamber({ action: "wait.start", parameters: { source: "pr", args: { url: "<pr_url>" } } })\` over a long-lived background \`gh pr checks --watch\` shell, which can exit prematurely before checks register or complete.
 `
 

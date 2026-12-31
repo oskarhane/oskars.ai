@@ -1,6 +1,6 @@
 import assert from "node:assert"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -17,8 +17,8 @@ const hasTools = (() => {
   return r.status === 0 && p.status === 0
 })()
 
-const runFleet = (args: string[]) => {
-  const res = spawnSync("python3", [fleetPy, ...args], { encoding: "utf8" })
+const runFleet = (args: string[], env?: NodeJS.ProcessEnv) => {
+  const res = spawnSync("python3", [fleetPy, ...args], { encoding: "utf8", env: env ?? process.env })
   assert.equal(res.status, 0, `fleet.py ${args[0]} failed: ${res.stderr}`)
   return JSON.parse(res.stdout.trim())
 }
@@ -34,8 +34,9 @@ const runRelate = (vault: string, sql: string, extra: string[] = []) => {
 }
 
 test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free slots, and stacks PR branches", { skip: !hasTools }, () => {
-  const base = mkdtempSync(join(tmpdir(), "rfleet-"))
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rfleet-")))
   const gc = join(base, "git-common")
+  const env = { ...process.env, RBUILD_DATA_DIR: join(base, "rbuild-data") }
   const fleetVault = join(gc, "rbuild", "_fleet", "batch-1", "vault")
   const existingVault = join(gc, "rbuild", "already-done", "vault")
   mkdirSync(existingVault, { recursive: true })
@@ -56,7 +57,7 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
       batchJson,
       JSON.stringify({ name: "batch-1", source: "linear:ENG", max_parallel: 10, limit: 20 }),
     )
-    const initRes = runFleet(["init", fleetVault, batchJson])
+    const initRes = runFleet(["init", fleetVault, batchJson], env)
     assert.equal(initRes.batch, "batch-1")
     assert.equal(initRes.max_parallel, 10)
     assert.equal(initRes.budget_tokens, null, "unbounded budget by default")
@@ -100,7 +101,7 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
       ]),
     )
 
-    const ingestRes = runFleet(["ingest", fleetVault, gc, issuesJson])
+    const ingestRes = runFleet(["ingest", fleetVault, gc, issuesJson], env)
     assert.equal(ingestRes.ingested, 3)
     assert.equal(ingestRes.skipped.length, 1)
     assert.equal(ingestRes.skipped[0].external_id, "linear:ENG-99")
@@ -109,7 +110,7 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
     const val = runRelate(fleetVault, readFileSync(join(cypherDir, "fleet-validate.cypher"), "utf8"), ["--read-only=live"])
     assert.deepEqual(val, [])
 
-    const wave1 = runFleet(["claim-slots", fleetVault, "main"])
+    const wave1 = runFleet(["claim-slots", fleetVault, "main"], env)
     assert.deepEqual(
       wave1.claimed.map((c: { external_id: string; base_branch: string }) => [c.external_id, c.base_branch]),
       [
@@ -117,6 +118,10 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
         ["github:org/repo#42", "main"],
       ],
       "conflicting ENG-102 held back while ENG-101 runs",
+    )
+    assert.ok(
+      wave1.claimed[0].feature_vault.startsWith(env.RBUILD_DATA_DIR),
+      "claimed issue carries resolved persistent XDG feature_vault path",
     )
 
     const patch101 = join(base, "patch-101.json")
@@ -131,9 +136,9 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
         session: { id: "ses_101", backend: "openchamber", status: "done", tokens_in: 12000, tokens_out: 3000 },
       }),
     )
-    runFleet(["update-issue", fleetVault, patch101])
+    runFleet(["update-issue", fleetVault, patch101], env)
 
-    const wave2 = runFleet(["claim-slots", fleetVault, "main"])
+    const wave2 = runFleet(["claim-slots", fleetVault, "main"], env)
     assert.equal(wave2.claimed.length, 1)
     assert.equal(wave2.claimed[0].external_id, "linear:ENG-102")
     assert.equal(wave2.claimed[0].base_branch, "oskar/auth-token-parser", "ENG-102 stacks onto ENG-101 PR branch")
@@ -146,6 +151,7 @@ test("fleet.py ingests, dedupes, builds conflict graph, schedules conflict-free 
 test("fleet.py batches waiting_human questions, applies answers, and promotes/bootstraps _shared", { skip: !hasTools }, () => {
   const base = mkdtempSync(join(tmpdir(), "rfleet-qa-"))
   const gc = join(base, "git-common")
+  const env = { ...process.env, RBUILD_DATA_DIR: join(base, "rbuild-data") }
   const fleetVault = join(gc, "rbuild", "_fleet", "batch-qa", "vault")
   const f1Wt = join(gc, "rbuild", "api-rate-limit")
   const f1Vault = join(f1Wt, "vault")
@@ -178,7 +184,7 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
 
     const batchJson = join(base, "batch.json")
     writeFileSync(batchJson, JSON.stringify({ name: "batch-qa", source: "linear:ENG", max_parallel: 4 }))
-    runFleet(["init", fleetVault, batchJson])
+    runFleet(["init", fleetVault, batchJson], env)
 
     const issuesJson = join(base, "issues.json")
     writeFileSync(
@@ -187,13 +193,13 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
         { external_id: "linear:ENG-200", tracker: "linear", title: "API rate limit", feature_slug: "api-rate-limit" },
       ]),
     )
-    runFleet(["ingest", fleetVault, gc, issuesJson])
+    runFleet(["ingest", fleetVault, gc, issuesJson], env)
     runRelate(
       fleetVault,
       `MATCH (i:Issue {name: 'linear-eng-200'}) SET i.status = 'waiting_human' CREATE (s:Session {name: 'ses_200', backend: 'openchamber', status: 'parked', started_at: '2026-12-06T10:00:00Z'}) CREATE (i)-[:RAN_IN]->(s);`,
     )
 
-    const collected = runFleet(["collect-questions", fleetVault, gc])
+    const collected = runFleet(["collect-questions", fleetVault, gc], env)
     assert.equal(collected.length, 1)
     assert.equal(collected[0].session_id, "ses_200")
     assert.equal(collected[0].questions[0].id, "q-1")
@@ -209,7 +215,7 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
         },
       ]),
     )
-    const applied = runFleet(["apply-answers", fleetVault, gc, answersJson])
+    const applied = runFleet(["apply-answers", fleetVault, gc, answersJson], env)
     assert.equal(applied.resumed[0].remaining_open, 0)
     assert.equal(applied.resumed[0].session_id, "ses_200")
 
@@ -219,29 +225,30 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
 
     writeFileSync(join(f1Scripts, "fast-lint.sh"), "#!/bin/sh\necho ok\n")
     writeFileSync(join(f1Scripts, "repro-ticket-only.sh"), "#!/bin/sh\necho one-off\n")
-    const promoted = runFleet(["promote-shared", f1Vault, f1Scripts, gc])
+    const promoted = runFleet(["promote-shared", f1Vault, f1Scripts, gc], env)
     assert.equal(promoted.scripts_promoted, 1, "only durable script promoted (one-off repro excluded)")
     assert.equal(promoted.notes_promoted, 4, "only durable notes promoted (ephemeral ADR note excluded)")
 
     const f2Wt = join(gc, "rbuild", "second-feature")
-    const boot = runFleet(["bootstrap-shared", f2Wt, gc, "--paths", "src/exec/bar.ts", "--max-notes", "5"])
+    const boot = runFleet(["bootstrap-shared", f2Wt, gc, "--paths", "src/exec/bar.ts", "--max-notes", "5"], env)
     assert.deepEqual(boot.scripts_copied, ["fast-lint.sh"])
     assert.equal(boot.shared_notes.length, 2, "only matching src/exec + non-tooling global note seeded; tooling & src/unrelated excluded")
     assert.equal(boot.shared_notes[0].scope, "src/exec", "path-scoped note ranks ahead of global")
     assert.ok(existsSync(join(f2Wt, "scripts", "fast-lint.sh")))
     assert.ok(!existsSync(join(f2Wt, "scripts", "repro-ticket-only.sh")))
 
-    const distilled = runFleet(["distill-candidates", gc])
+    const distilled = runFleet(["distill-candidates", gc], env)
     assert.equal(distilled.scripts.length, 1)
     assert.equal(distilled.scripts[0].name, "fast-lint.sh")
     assert.equal(distilled.tooling_issues.length, 1, "Relate markdown vault codec note still surfaced in distill tooling_issues")
     assert.equal(distilled.repo_gotchas.length, 3, "repo gotchas kept separate from external tooling issues")
 
-    const archived1 = runFleet(["archive-feature", f1Vault, gc])
+    const archived1 = runFleet(["archive-feature", f1Vault, gc], env)
     assert.equal(archived1.archived, "api-rate-limit")
     assert.equal(archived1.decisions, 1)
-    runFleet(["archive-feature", f1Vault, gc])
-    const historyLines = readFileSync(join(gc, "rbuild", "_shared", "history.jsonl"), "utf8")
+    runFleet(["archive-feature", f1Vault, gc], env)
+    const fleetPaths = runFleet(["paths", "--gc", gc], env) as { shared: string }
+    const historyLines = readFileSync(join(fleetPaths.shared, "history.jsonl"), "utf8")
       .trim()
       .split("\n")
     assert.equal(historyLines.length, 1, "archive-feature upserts idempotently by slug")
@@ -256,6 +263,7 @@ test("fleet.py batches waiting_human questions, applies answers, and promotes/bo
 test("fleet.py record-report stores holistic telemetry & message boards in fleet DB surviving feature deletion, and summary renders fixed template", { skip: !hasTools }, () => {
   const base = mkdtempSync(join(tmpdir(), "rfleet-report-"))
   const gc = join(base, "git-common")
+  const env = { ...process.env, RBUILD_DATA_DIR: join(base, "rbuild-data") }
   const fleetVault = join(gc, "rbuild", "_fleet", "batch-3", "vault")
   const featDir1 = join(gc, "rbuild", "auth-state-machine")
   const fVault1 = join(featDir1, "vault")
@@ -267,7 +275,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
   try {
     const batchJson = join(base, "batch.json")
     writeFileSync(batchJson, JSON.stringify({ name: "batch-3", source: "linear:CORE", max_parallel: 4 }))
-    runFleet(["init", fleetVault, batchJson])
+    runFleet(["init", fleetVault, batchJson], env)
 
     const issuesJson = join(base, "issues.json")
     writeFileSync(
@@ -291,8 +299,8 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
         },
       ]),
     )
-    runFleet(["ingest", fleetVault, gc, issuesJson])
-    const w1 = runFleet(["claim-slots", fleetVault, "main"])
+    runFleet(["ingest", fleetVault, gc, issuesJson], env)
+    const w1 = runFleet(["claim-slots", fleetVault, "main"], env)
     assert.equal(w1.claimed.length, 1)
     const issue1Name = w1.claimed[0].name as string
 
@@ -306,7 +314,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
         session: { id: "ses_core10", backend: "openchamber", status: "running" },
       }),
     )
-    runFleet(["update-issue", fleetVault, patch1])
+    runFleet(["update-issue", fleetVault, patch1], env)
 
     const featSchema = readFileSync(join(cypherDir, "schema.cypher"), "utf8")
     runRelate(fVault1, featSchema, ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS])
@@ -333,7 +341,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
       "ses_core10",
       "--status",
       "pr_open",
-    ])
+    ], env)
     assert.equal(rep1.telemetry_recorded, 2)
     assert.equal(rep1.messages_recorded, 2)
     assert.equal(rep1.duration_ms, 125000)
@@ -343,7 +351,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.equal(rep1.cache_write, 3000)
     assert.deepEqual(rep1.models_used, ["claude-opus-4-6", "claude-sonnet-5-5"])
 
-    const w2 = runFleet(["claim-slots", fleetVault, "main"])
+    const w2 = runFleet(["claim-slots", fleetVault, "main"], env)
     assert.equal(w2.claimed.length, 1)
     const issue2Name = w2.claimed[0].name as string
     assert.equal(w2.claimed[0].stacked_on, issue1Name)
@@ -358,7 +366,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
       "ses_core10",
       "--status",
       "done",
-    ])
+    ], env)
     assert.equal(rep1Merged.status, "done", "idempotent re-report on merge updates status without duplicating nodes")
 
     runRelate(fVault2, featSchema, ["--snapshot-format", "markdown", "--markdown-body-properties", BODY_PROPS])
@@ -377,7 +385,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
       "ses_core11",
       "--status",
       "pr_open",
-    ])
+    ], env)
 
     const val = runRelate(fleetVault, readFileSync(join(cypherDir, "fleet-validate.cypher"), "utf8"), ["--read-only=live"])
     assert.deepEqual(val, [], `fleet vault with RunTelemetry & BoardMessage must validate clean: ${JSON.stringify(val)}`)
@@ -386,7 +394,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     rmSync(featDir2, { recursive: true, force: true })
     assert.ok(!existsSync(fVault1) && !existsSync(fVault2), "per-feature vaults deleted")
 
-    const summaryJson = runFleet(["summary", fleetVault, "--complete", "--json"])
+    const summaryJson = runFleet(["summary", fleetVault, "--complete", "--json"], env)
     assert.equal(summaryJson.status, "done")
     assert.equal(summaryJson.task_runs_count, 1)
     assert.equal(summaryJson.audits_count, 2)
@@ -398,7 +406,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
     assert.equal(summaryJson.messages_count, 2)
     assert.deepEqual(summaryJson.models_used, ["claude-opus-4-6", "claude-sonnet-5-5"])
 
-    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8" })
+    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8", env })
     assert.equal(mdRes.status, 0, mdRes.stderr)
     const md = mdRes.stdout
     for (const section of [
@@ -435,6 +443,7 @@ test("fleet.py record-report stores holistic telemetry & message boards in fleet
 test("fleet record-report and summary keep unmeasured tokens null instead of 0", { skip: !hasTools }, () => {
   const base = mkdtempSync(join(tmpdir(), "rfleet-null-"))
   const gc = join(base, "git-common")
+  const env = { ...process.env, RBUILD_DATA_DIR: join(base, "rbuild-data") }
   const fleetVault = join(gc, "rbuild", "_fleet", "batch-null", "vault")
   const featDir = join(gc, "rbuild", "tokenless-fix")
   const fVault = join(featDir, "vault")
@@ -465,20 +474,20 @@ test("fleet record-report and summary keep unmeasured tokens null instead of 0",
        CREATE (f)-[:HAS_AUDIT]->(au);`,
     )
 
-    const rep = runFleet(["record-report", fleetVault, "iss-null-1", fVault, "--session-id", "ses_null", "--status", "pr_open"])
+    const rep = runFleet(["record-report", fleetVault, "iss-null-1", fVault, "--session-id", "ses_null", "--status", "pr_open"], env)
     assert.ok(rep.tokens_in == null, "record-report reports null token totals when nothing was measured")
     assert.ok(rep.tokens_out == null)
     assert.ok(rep.cache_read == null)
     assert.ok(rep.cache_write == null)
 
-    const summaryJson = runFleet(["summary", fleetVault, "--json"])
+    const summaryJson = runFleet(["summary", fleetVault, "--json"], env)
     assert.ok(summaryJson.total_tokens_in == null, "fleet summary JSON keeps unmeasured tokens null")
     assert.ok(summaryJson.total_tokens_out == null)
     assert.ok(summaryJson.total_tokens == null)
     assert.ok(summaryJson.cache_read == null, "fleet summary JSON keeps unmeasured cache null")
     assert.ok(summaryJson.cache_write == null)
 
-    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8" })
+    const mdRes = spawnSync("python3", [fleetPy, "summary", fleetVault, "--gc", gc], { encoding: "utf8", env })
     assert.equal(mdRes.status, 0, mdRes.stderr)
     assert.ok(mdRes.stdout.includes("n/a (unmeasured)"), "fleet summary renders n/a instead of 0")
     assert.ok(mdRes.stdout.includes("n/a / n/a"), "per-issue token columns render n/a")
@@ -499,10 +508,117 @@ test("fleet record-report and summary keep unmeasured tokens null instead of 0",
       "-7",
       "--duration-ms",
       "-100",
-    ])
+    ], env)
     assert.equal(clamped.tokens_in, 0, "record-report clamps negative tokens_in to 0")
     assert.equal(clamped.tokens_out, 0, "record-report clamps negative tokens_out to 0")
     assert.equal(clamped.duration_ms, 0, "record-report clamps negative duration_ms to 0")
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("fleet.py paths links persistent XDG fleet & feature vaults and resolves record-report auto --gc", { skip: !hasTools }, () => {
+  const orchPy = join(root, "scripts", "orch.py")
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rfleet-xdg-")))
+  const repo = join(base, "repo")
+  const dataDir = join(base, "rbuild-data")
+  const env = { ...process.env, RBUILD_DATA_DIR: dataDir }
+  mkdirSync(repo, { recursive: true })
+
+  const git = (args: string[]) => {
+    const r = spawnSync("git", args, { cwd: repo, encoding: "utf8" })
+    assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`)
+    return r.stdout.trim()
+  }
+
+  try {
+    git(["init", "-b", "main"])
+    git(["config", "user.email", "test@example.com"])
+    git(["config", "user.name", "Test"])
+    git(["remote", "add", "origin", "https://github.com/oskarhane/fleet-demo.git"])
+    writeFileSync(join(repo, "README.md"), "# demo\n")
+    git(["add", "README.md"])
+    git(["commit", "-m", "init"])
+
+    const gc = realpathSync(join(repo, git(["rev-parse", "--git-common-dir"])))
+    const fp = runFleet(["paths", "batch-xdg", "--gc", gc], env) as {
+      repo_key: string
+      fleet_vault: string
+      fleet_dir: string
+      shared: string
+    }
+    assert.equal(fp.repo_key, "github.com/oskarhane/fleet-demo")
+    assert.equal(fp.fleet_vault, join(dataDir, "github.com", "oskarhane", "fleet-demo", "fleets", "batch-xdg", "vault"))
+    assert.equal(fp.fleet_dir, join(gc, "rbuild", "_fleet", "batch-xdg"))
+
+    const batchJson = join(base, "batch.json")
+    writeFileSync(batchJson, JSON.stringify({ name: "batch-xdg", source: "github:oskarhane/fleet-demo", max_parallel: 4 }))
+    runFleet(["init", fp.fleet_vault, batchJson], env)
+
+    const issuesJson = join(base, "issues.json")
+    writeFileSync(
+      issuesJson,
+      JSON.stringify([
+        {
+          external_id: "github:oskarhane/fleet-demo#7",
+          tracker: "github",
+          title: "Persistent vault linking",
+          feature_slug: "persist-link",
+        },
+      ]),
+    )
+    runFleet(["ingest", fp.fleet_vault, gc, issuesJson], env)
+    const claimed = runFleet(["claim-slots", fp.fleet_vault, "main"], env)
+    assert.equal(claimed.claimed.length, 1)
+    const expectedFeatureVault = join(dataDir, "github.com", "oskarhane", "fleet-demo", "features", "persist-link", "vault")
+    assert.equal(claimed.claimed[0].feature_vault, expectedFeatureVault)
+
+    // Child rbuild session creates the persistent XDG feature vault via orch.py fast-start
+    const fsRes = spawnSync(
+      "python3",
+      [orchPy, "fast-start", "persist-link", "--external-id", "github:oskarhane/fleet-demo#7"],
+      { cwd: repo, env, encoding: "utf8" },
+    )
+    assert.equal(fsRes.status, 0, fsRes.stderr)
+    const fsOut = JSON.parse(fsRes.stdout.trim()) as { vault: string; wt: string; ft: string }
+    assert.equal(fsOut.vault, expectedFeatureVault)
+
+    const ffRes = spawnSync(
+      "python3",
+      [orchPy, "fast-finish", fsOut.vault, "pass", "4200", "Green", "--model", "m1", "--harness", "opencode", "--tokens-in", "100", "--tokens-out", "25"],
+      { cwd: repo, env, encoding: "utf8" },
+    )
+    assert.equal(ffRes.status, 0, ffRes.stderr)
+
+    // Even after removing the ephemeral feature worktree, fleet record-report auto --gc resolves Issue.feature_vault cleanly
+    spawnSync("git", ["worktree", "remove", "--force", fsOut.ft], { cwd: repo, encoding: "utf8" })
+    rmSync(fsOut.wt, { recursive: true, force: true })
+    assert.ok(!existsSync(fsOut.wt))
+    assert.ok(existsSync(fsOut.vault))
+
+    const rep = runFleet(
+      ["record-report", fp.fleet_vault, claimed.claimed[0].name, "auto", "--gc", gc, "--session-id", "ses_7", "--status", "pr_open"],
+      env,
+    )
+    assert.equal(rep.feature_vault, expectedFeatureVault)
+    assert.equal(rep.tokens_in, 100)
+    assert.equal(rep.tokens_out, 25)
+
+    const summary = runFleet(["summary", fp.fleet_vault, "--gc", gc, "--json"], env) as {
+      fleet_vault: string
+      issues: Array<{ feature_slug: string; feature_vault: string }>
+    }
+    assert.equal(summary.fleet_vault, fp.fleet_vault)
+    assert.equal(summary.issues[0].feature_vault, expectedFeatureVault)
+
+    // Second fleet batch dedupes against the persistent XDG feature vault even though WT is deleted
+    const fp2 = runFleet(["paths", "batch-xdg-2", "--gc", gc], env) as { fleet_vault: string }
+    const batch2Json = join(base, "batch2.json")
+    writeFileSync(batch2Json, JSON.stringify({ name: "batch-xdg-2", source: "github:oskarhane/fleet-demo", max_parallel: 4 }))
+    runFleet(["init", fp2.fleet_vault, batch2Json], env)
+    const ingest2 = runFleet(["ingest", fp2.fleet_vault, gc, issuesJson], env)
+    assert.equal(ingest2.ingested, 0)
+    assert.equal(ingest2.skipped.length, 1, "dedupes against persistent XDG feature vault after worktree deletion")
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

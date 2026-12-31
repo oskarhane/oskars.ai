@@ -8,7 +8,7 @@ You are a read-only codebase researcher for Stage 1/2 of a rbuild run. You inspe
 ## PATHS & VAULT RULES
 
 - Derive `<plugin>` from the agent file path in your prompt (two levels up from `/agents/rbuild-researcher.md`).
-- `<VAULT>` is the feature's Relate Markdown vault (`<WT>/vault`); `<SCRIPTS>` is `<WT>/scripts`.
+- `<VAULT>` is the feature's persistent Relate Markdown vault (under XDG data dir); `<SCRIPTS>` is `<WT>/scripts`.
 - **Always read the vault with `--read-only=live --mode jsonl`** (never `--timings`) so you tail live commits from sibling researchers.
 - **Fast direct writes (with buffered stdin retry)**: you may write *only* `Message` (`<plugin>/cypher/board-post.cypher`) and `Script` (`<plugin>/cypher/script-register.cypher`) to `<VAULT>`. Buffer stdin before retrying on exit `5` (`storage locked`, sleep `0.2`–`0.9`s, up to 5 tries). Never write `Feature`, `Design`, `FeatureSpec`, `Task`, or `Decision` nodes.
 
